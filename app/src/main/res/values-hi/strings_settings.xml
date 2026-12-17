@@ -72,6 +72,11 @@
     <string name="sett_search_hint">सेटिंग्स खोजें</string>
     <string name="sett_search_no_results">कोई सेटिंग्स नहीं मिलीं</string>
     <string name="sett_search_no_results_sub">कोई दूसरा शब्द आज़माएँ, जैसे थीम या जेस्चर</string>
+    <plurals name="sett_search_results_count">
+        <item quantity="one">%1$d सेटिंग मिली</item>
+        <item quantity="other">%1$d सेटिंग्स मिलीं</item>
+    </plurals>
+    <string name="comp_search_clear">खोज साफ़ करें</string>
     <string name="sett_header_audio">ऑडियो</string>
     <string name="sett_header_gestures">जेस्चर व नियंत्रण</string>
     <string name="sett_bgplay_title">बैकग्राउंड प्ले</string>

@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
@@ -68,13 +70,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -580,25 +587,72 @@ fun SettingsScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 32.dp),
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .padding(horizontal = 24.dp, vertical = 36.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_search),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(16.dp))
                                 Text(
                                     text = stringResource(R.string.sett_search_no_results),
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Medium
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center
                                 )
                                 Text(
                                     text = stringResource(R.string.sett_search_no_results_sub),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 13.sp,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
                                     textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(top = 8.dp)
+                                    modifier = Modifier.padding(top = 6.dp, start = 8.dp, end = 8.dp)
                                 )
+                                Spacer(modifier = Modifier.height(20.dp))
+                                OutlinedButton(
+                                    onClick = { searchQuery = "" },
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_x),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.comp_search_clear),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
                         }
                     } else {
+                        item {
+                            SettingsSectionHeader(
+                                title = pluralStringResource(
+                                    R.plurals.sett_search_results_count,
+                                    matchedHits.size,
+                                    matchedHits.size
+                                )
+                            )
+                        }
                         item {
                             SettingsGroupCard {
                                 matchedHits.forEachIndexed { index, hit ->
@@ -607,6 +661,7 @@ fun SettingsScreen(
                                         title = hit.title,
                                         subtitle = hit.subtitle,
                                         iconRes = iconForPage(hit.page),
+                                        highlightTerms = searchWords,
                                         onClick = {
                                             searchQuery = ""
                                             currentPage = hit.page
@@ -1474,6 +1529,7 @@ private fun SettingsNavRow(
     title: String,
     subtitle: String,
     iconRes: Int,
+    highlightTerms: List<String> = emptyList(),
     onClick: () -> Unit
 ) {
     SettingsGroupItem(
@@ -1481,6 +1537,7 @@ private fun SettingsNavRow(
         subtitle = subtitle,
         iconRes = iconRes,
         trailing = { SettingsChevron() },
+        highlightTerms = highlightTerms,
         onClick = onClick
     )
 }
@@ -1536,21 +1593,68 @@ private fun SettingsChevron() {
     )
 }
 
+private fun highlightedText(
+    text: String,
+    terms: List<String>,
+    highlightColor: Color
+): AnnotatedString {
+    if (terms.isEmpty()) return AnnotatedString(text)
+    val lower = text.lowercase()
+    val ranges = mutableListOf<IntRange>()
+    for (term in terms) {
+        if (term.isEmpty()) continue
+        var index = lower.indexOf(term)
+        while (index >= 0) {
+            ranges.add(index until index + term.length)
+            index = lower.indexOf(term, index + 1)
+        }
+    }
+    if (ranges.isEmpty()) return AnnotatedString(text)
+    val merged = mutableListOf<IntRange>()
+    for (range in ranges.sortedBy { it.first }) {
+        val last = merged.lastOrNull()
+        if (last != null && range.first <= last.last + 1) {
+            merged[merged.lastIndex] = last.first..maxOf(last.last, range.last)
+        } else {
+            merged.add(range)
+        }
+    }
+    return buildAnnotatedString {
+        var cursor = 0
+        for (range in merged) {
+            if (range.first > cursor) append(text.substring(cursor, range.first))
+            withStyle(SpanStyle(color = highlightColor, fontWeight = FontWeight.SemiBold)) {
+                append(text.substring(range.first, range.last + 1))
+            }
+            cursor = range.last + 1
+        }
+        if (cursor < text.length) append(text.substring(cursor))
+    }
+}
+
 @Composable
 private fun SettingsRowText(
     title: String,
     subtitle: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    highlightTerms: List<String> = emptyList()
 ) {
+    val highlightColor = MaterialTheme.colorScheme.primary
+    val titleText = remember(title, highlightTerms, highlightColor) {
+        highlightedText(title, highlightTerms, highlightColor)
+    }
+    val subtitleText = remember(subtitle, highlightTerms, highlightColor) {
+        highlightedText(subtitle, highlightTerms, highlightColor)
+    }
     Column(modifier = modifier) {
         Text(
-            text = title,
+            text = titleText,
             color = MaterialTheme.colorScheme.onSurface,
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium
         )
         Text(
-            text = subtitle,
+            text = subtitleText,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
             lineHeight = 18.sp,
@@ -1607,6 +1711,7 @@ private fun SettingsGroupItem(
     iconRes: Int,
     trailing: @Composable () -> Unit,
     enabled: Boolean = true,
+    highlightTerms: List<String> = emptyList(),
     onClick: (() -> Unit)? = null
 ) {
     Row(
@@ -1626,7 +1731,12 @@ private fun SettingsGroupItem(
     ) {
         SettingsIcon(iconRes)
         Spacer(modifier = Modifier.width(16.dp))
-        SettingsRowText(title, subtitle, Modifier.weight(1f))
+        SettingsRowText(
+            title = title,
+            subtitle = subtitle,
+            modifier = Modifier.weight(1f),
+            highlightTerms = highlightTerms
+        )
         Spacer(modifier = Modifier.width(12.dp))
         trailing()
     }
