@@ -235,5 +235,7 @@
     <string name="main_tab_videos">Videos</string>
     <string name="main_tab_music">Music</string>
     <string name="main_tab_network">Network</string>
+    <string name="main_tab_online">Online</string>
+    <string name="main_tab_tools">Tools</string>
     <string name="main_default_artist">Vibe Music</string>
 </resources>

@@ -235,5 +235,7 @@
     <string name="main_tab_videos">वीडियो</string>
     <string name="main_tab_music">संगीत</string>
     <string name="main_tab_network">नेटवर्क</string>
+    <string name="main_tab_online">ऑनलाइन</string>
+    <string name="main_tab_tools">टूल्स</string>
     <string name="main_default_artist">वाइब संगीत</string>
 </resources>
