@@ -68,37 +68,39 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
     val searchViewModel: MusicSearchViewModel = hiltViewModel()
     val playerViewModel: MusicPlayerViewModel = hiltViewModel()
 
-    // 💾 শেয়ার্ড প্রেফারেন্সেস এবং ট্যাব অর্ডার (Online বাদ দিয়ে)
+    // Unified tab order (Videos, Music, Network, Online, Tools). Persisted
+    // long-press reorder survives, while new tabs are appended to old orders.
     val sharedPrefs = remember { context.getSharedPreferences("NavPrefs", Context.MODE_PRIVATE) }
+    val defaultTabs = remember { listOf("Videos", "Music", "Network", "Online", "Tools") }
     var navItemsState by remember {
-        val defaultTabs = listOf("Videos", "Music", "Network")
         val savedOrderStr = sharedPrefs.getString("nav_order", "") ?: ""
-
-        val initialList = if (savedOrderStr.isNotBlank()) {
-            val savedTabs = savedOrderStr.split(",").filter { it != "Online" && it != "Folders" }
-            val missingTabs = defaultTabs.filter { !savedTabs.contains(it) }
-            (savedTabs + missingTabs).map { NavItem(it) }
+        val savedTabs = if (savedOrderStr.isNotBlank()) {
+            savedOrderStr.split(",").filter { it in defaultTabs }.distinct()
         } else {
-            defaultTabs.map { NavItem(it) }
+            emptyList()
         }
-        mutableStateOf(initialList)
+        val orderedTabs = savedTabs + defaultTabs.filter { it !in savedTabs }
+        mutableStateOf(orderedTabs.map { NavItem(it) })
     }
 
     // Selected screen name tracking
-    var selectedScreen by rememberSaveable { mutableStateOf(navItemsState.firstOrNull()?.label ?: "Videos") }
+    var selectedScreen by rememberSaveable { mutableStateOf("Videos") }
 
     val localMode by viewModel.localMode.collectAsState()
     val musicPlayerEnabled by viewModel.musicPlayerEnabled.collectAsState()
 
     val visibleNavItems = remember(navItemsState, localMode, musicPlayerEnabled) {
         navItemsState.filter { item ->
-            (item.label != "Music" || musicPlayerEnabled) && (item.label != "Network" || !localMode)
+            when (item.label) {
+                "Music" -> musicPlayerEnabled
+                "Network", "Online" -> !localMode
+                else -> true
+            }
         }
     }
     LaunchedEffect(visibleNavItems, localMode) {
         val labels = visibleNavItems.map { it.label }
-        if ((selectedScreen == "Online" && localMode) ||
-            (selectedScreen != "Online" && selectedScreen !in labels)) {
+        if (selectedScreen !in labels) {
             selectedScreen = labels.firstOrNull() ?: "Videos"
         }
     }
@@ -266,13 +268,18 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                             "Network" -> {
                                 NetworkScreen(libraryViewModel = viewModel)
                             }
+                            "Tools" -> ToolsScreen(
+                                networkAvailable = !localMode,
+                                onOpenSettings = { isSettingsOpen = true },
+                                onOpenNetwork = { selectedScreen = "Network" }
+                            )
                         }
                     }
                 }
             }
         }
 
-        Column(modifier = Modifier.align(Alignment.BottomCenter)) {
+        Column(modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
 
             // MINI PLAYER BAR (Local Music)
             AnimatedVisibility(
@@ -429,293 +436,217 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                 }
             }
 
-            // BOTTOM NAVIGATION BAR (Detached Online/Search Button Style)
-            // A single remaining tab needs no pill: hiding it avoids dead space
-            // when Music and Network are both disabled.
-            val showTabPill = visibleNavItems.size > 1
-            if (showTabPill || !localMode) {
-            Row(
+            // UNIFIED FLOATING BOTTOM NAVIGATION
+            // One pill hosts every tab (Videos, Music, Network, Online, Tools)
+            // so the bar stays identical across every main screen. Long-press
+            // drag still reorders tabs and persists the order to NavPrefs.
+            BoxWithConstraints(
                 modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 20.dp)
                     .fillMaxWidth()
-                    .height(64.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 12.dp)
+                    .height(64.dp)
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = RoundedCornerShape(32.dp),
+                        ambientColor = Color.Black.copy(alpha = 0.08f),
+                        spotColor = Color.Black.copy(alpha = 0.18f)
+                    )
+                    .clip(RoundedCornerShape(32.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f),
+                        shape = RoundedCornerShape(32.dp)
+                    )
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
             ) {
-                // Main Navigation Pill (SOLID - never transparent)
-                if (showTabPill) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .shadow(
-                            elevation = 6.dp,
-                            shape = RoundedCornerShape(32.dp),
-                            ambientColor = Color.Black.copy(alpha = 0.05f),
-                            spotColor = Color.Black.copy(alpha = 0.10f)
-                        )
-                        .clip(RoundedCornerShape(32.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(
-                            1.2.dp,
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                            RoundedCornerShape(32.dp)
-                        )
-                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                val averageTabWidthPx = with(LocalDensity.current) {
+                    if (visibleNavItems.isEmpty()) 0f
+                    else (maxWidth / visibleNavItems.size).toPx()
+                }
+                var draggedItemIndex by remember { mutableStateOf<Int?>(null) }
+
+                // Merges a reordered visible list back into the full tab order,
+                // keeping hidden tabs (Music/Network/Online when disabled) in place.
+                fun persistVisibleOrder(newVisible: List<NavItem>) {
+                    val hidden = navItemsState.filter { h -> newVisible.none { it.label == h.label } }
+                    navItemsState = newVisible + hidden
+                    sharedPrefs.edit().putString("nav_order", navItemsState.joinToString(",") { it.label }).apply()
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val averageTabWidthPx = with(LocalDensity.current) { (maxWidth / visibleNavItems.size).toPx() }
-                    var draggedItemIndex by remember { mutableStateOf<Int?>(null) }
+                    visibleNavItems.forEach { item ->
+                        key(item.label) {
+                            var offsetX by remember { mutableStateOf(0f) }
+                            val animatedOffsetX by animateFloatAsState(targetValue = offsetX, label = "dragX")
 
-                    // Merges a reordered visible list back into the full tab order,
-                    // keeping hidden tabs (Music/Network when disabled) in place.
-                    fun persistVisibleOrder(newVisible: List<NavItem>) {
-                        val hidden = navItemsState.filter { h -> newVisible.none { it.label == h.label } }
-                        navItemsState = newVisible + hidden
-                        sharedPrefs.edit().putString("nav_order", navItemsState.joinToString(",") { it.label }).apply()
-                    }
+                            val currentIndex = visibleNavItems.indexOf(item)
+                            val isSelected = selectedScreen == item.label
 
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        visibleNavItems.forEachIndexed { index, item ->
-                            key(item.label) {
-                                var offsetX by remember { mutableStateOf(0f) }
-                                val animatedOffsetX by animateFloatAsState(targetValue = offsetX, label = "dragX")
+                            val tabWeight by animateFloatAsState(
+                                targetValue = if (isSelected) 2.2f else 1.0f,
+                                animationSpec = tween(350, easing = FastOutSlowInEasing),
+                                label = "tabWeight"
+                            )
 
-                                val currentIndex = visibleNavItems.indexOf(item)
-                                val isSelected = selectedScreen == item.label
+                            val contentColor by animateColorAsState(
+                                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                animationSpec = tween(300, easing = FastOutSlowInEasing),
+                                label = "colorAnim"
+                            )
 
-                                val tabWeight by animateFloatAsState(
-                                    targetValue = if (isSelected) 2.4f else 1.0f,
-                                    animationSpec = tween(350, easing = FastOutSlowInEasing),
-                                    label = "tabWeight"
-                                )
+                            val tabBgAlpha by animateFloatAsState(
+                                targetValue = if (isSelected) 1f else 0f,
+                                animationSpec = tween(350, easing = FastOutSlowInEasing),
+                                label = "tabBgAlpha"
+                            )
 
-                                val contentColor by animateColorAsState(
-                                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                    animationSpec = tween(300, easing = FastOutSlowInEasing),
-                                    label = "colorAnim"
-                                )
+                            val iconScale by animateFloatAsState(
+                                targetValue = if (isSelected) 1.05f else 1.0f,
+                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                                label = "scaleAnim"
+                            )
 
-                                val tabBgAlpha by animateFloatAsState(
-                                    targetValue = if (isSelected) 1f else 0f,
-                                    animationSpec = tween(350, easing = FastOutSlowInEasing),
-                                    label = "tabBgAlpha"
-                                )
+                            val tabIcon = when (item.label) {
+                                "Videos" -> R.drawable.ic_video_library
+                                "Music" -> R.drawable.ic_music_ring
+                                "Network" -> R.drawable.ic_tabler_server
+                                "Online" -> R.drawable.ic_tabler_search
+                                "Tools" -> R.drawable.ic_tabler_tool
+                                else -> R.drawable.ic_video_library
+                            }
+                            val tabLabel = when (item.label) {
+                                "Videos" -> stringResource(R.string.main_tab_videos)
+                                "Music" -> stringResource(R.string.main_tab_music)
+                                "Network" -> stringResource(R.string.main_tab_network)
+                                "Online" -> stringResource(R.string.main_tab_online)
+                                "Tools" -> stringResource(R.string.main_tab_tools)
+                                else -> stringResource(R.string.main_tab_videos)
+                            }
 
-                                val iconScale by animateFloatAsState(
-                                    targetValue = if (isSelected) 1.05f else 1.0f,
-                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-                                    label = "scaleAnim"
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .weight(tabWeight)
+                                    .fillMaxHeight()
+                                    .zIndex(if (draggedItemIndex == currentIndex) 1f else 0f)
+                                    .offset { IntOffset(animatedOffsetX.roundToInt(), 0) }
+                                    .pointerInput(item.label) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { draggedItemIndex = visibleNavItems.indexOf(item) },
+                                            onDragEnd = {
+                                                draggedItemIndex = null
+                                                offsetX = 0f
+                                            },
+                                            onDragCancel = {
+                                                draggedItemIndex = null
+                                                offsetX = 0f
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                offsetX += dragAmount.x
+                                                val currentActiveIndex = visibleNavItems.indexOf(item)
+                                                val offsetThreshold = averageTabWidthPx / 2
 
+                                                if (offsetX > offsetThreshold && currentActiveIndex < visibleNavItems.lastIndex) {
+                                                    val newList = visibleNavItems.toMutableList()
+                                                    val temp = newList[currentActiveIndex]
+                                                    newList[currentActiveIndex] = newList[currentActiveIndex + 1]
+                                                    newList[currentActiveIndex + 1] = temp
+
+                                                    persistVisibleOrder(newList)
+
+                                                    offsetX -= averageTabWidthPx
+                                                    draggedItemIndex = currentActiveIndex + 1
+                                                } else if (offsetX < -offsetThreshold && currentActiveIndex > 0) {
+                                                    val newList = visibleNavItems.toMutableList()
+                                                    val temp = newList[currentActiveIndex]
+                                                    newList[currentActiveIndex] = newList[currentActiveIndex - 1]
+                                                    newList[currentActiveIndex - 1] = temp
+
+                                                    persistVisibleOrder(newList)
+
+                                                    offsetX += averageTabWidthPx
+                                                    draggedItemIndex = currentActiveIndex - 1
+                                                }
+                                            }
+                                        )
+                                    }
+                                    .clip(RoundedCornerShape(26.dp))
+                                    .semantics {
+                                        role = Role.Tab
+                                        selected = isSelected
+                                    }
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = ripple(),
+                                        onClick = {
+                                            selectedScreen = item.label
+                                            viewModel.closeFolder()
+                                            viewModel.closePlaylist()
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                // Active pill highlight inside the unified floating bar.
                                 Box(
                                     modifier = Modifier
-                                        .weight(tabWeight)
-                                        .fillMaxHeight()
-                                        .zIndex(if (draggedItemIndex == currentIndex) 1f else 0f)
-                                        .offset { IntOffset(animatedOffsetX.roundToInt(), 0) }
-                                        .pointerInput(item.label) {
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = { draggedItemIndex = visibleNavItems.indexOf(item) },
-                                                onDragEnd = {
-                                                    draggedItemIndex = null
-                                                    offsetX = 0f
-                                                },
-                                                onDragCancel = {
-                                                    draggedItemIndex = null
-                                                    offsetX = 0f
-                                                },
-                                                onDrag = { change, dragAmount ->
-                                                    change.consume()
-                                                    offsetX += dragAmount.x
-                                                    val currentActiveIndex = visibleNavItems.indexOf(item)
-                                                    val offsetThreshold = averageTabWidthPx / 2
-
-                                                    if (offsetX > offsetThreshold && currentActiveIndex < visibleNavItems.lastIndex) {
-                                                        val newList = visibleNavItems.toMutableList()
-                                                        val temp = newList[currentActiveIndex]
-                                                        newList[currentActiveIndex] = newList[currentActiveIndex + 1]
-                                                        newList[currentActiveIndex + 1] = temp
-
-                                                        persistVisibleOrder(newList)
-
-                                                        offsetX -= averageTabWidthPx
-                                                        draggedItemIndex = currentActiveIndex + 1
-                                                    }
-                                                    else if (offsetX < -offsetThreshold && currentActiveIndex > 0) {
-                                                        val newList = visibleNavItems.toMutableList()
-                                                        val temp = newList[currentActiveIndex]
-                                                        newList[currentActiveIndex] = newList[currentActiveIndex - 1]
-                                                        newList[currentActiveIndex - 1] = temp
-
-                                                        persistVisibleOrder(newList)
-
-                                                        offsetX += averageTabWidthPx
-                                                        draggedItemIndex = currentActiveIndex - 1
-                                                    }
-                                                }
-                                            )
-                                        }
+                                        .fillMaxSize()
                                         .clip(RoundedCornerShape(26.dp))
-                                        .semantics {
-                                            role = Role.Tab
-                                            selected = isSelected
-                                        }
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = ripple(),
-                                            onClick = {
-                                                selectedScreen = item.label
-                                                viewModel.closeFolder()
-                                                viewModel.closePlaylist()
-                                            }
-                                        ),
-                                    contentAlignment = Alignment.Center
+                                        .background(
+                                            if (tabBgAlpha > 0.01f) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f * tabBgAlpha)
+                                            else Color.Transparent
+                                        )
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    // Active pill background (theme primary tint overlay)
-                                    Box(
+                                    Icon(
+                                        painter = painterResource(id = tabIcon),
+                                        contentDescription = tabLabel,
+                                        tint = contentColor,
                                         modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(RoundedCornerShape(26.dp))
-                                            .background(
-                                                if (tabBgAlpha > 0.01f) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f * tabBgAlpha)
-                                                else Color.Transparent
-                                            )
+                                            .size(24.dp)
+                                            .scale(iconScale)
                                     )
 
-                                    Row(
-                                        modifier = Modifier.fillMaxSize(),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        val iconRes = when (item.label) {
-                                            "Videos" -> R.drawable.ic_video_library
-                                            "Music" -> R.drawable.ic_music_ring
-                                            "Network" -> R.drawable.ic_tabler_server
-                                            else -> R.drawable.ic_video_library
-                                        }
-                                        Icon(
-                                            painter = painterResource(id = iconRes),
-                                            contentDescription = item.label,
-                                            tint = contentColor,
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .scale(iconScale)
+                                    AnimatedVisibility(
+                                        visible = isSelected,
+                                        enter = expandHorizontally(
+                                            animationSpec = tween(320, easing = FastOutSlowInEasing),
+                                            expandFrom = Alignment.Start
+                                        ) + fadeIn(
+                                            animationSpec = tween(180, delayMillis = 100, easing = LinearEasing)
+                                        ),
+                                        exit = shrinkHorizontally(
+                                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                            shrinkTowards = Alignment.Start
+                                        ) + fadeOut(
+                                            animationSpec = tween(120, easing = LinearEasing)
                                         )
-
-                                        AnimatedVisibility(
-                                            visible = isSelected,
-                                            enter = expandHorizontally(
-                                                animationSpec = tween(320, easing = FastOutSlowInEasing),
-                                                expandFrom = Alignment.Start
-                                            ) + fadeIn(
-                                                animationSpec = tween(180, delayMillis = 100, easing = LinearEasing)
-                                            ),
-                                            exit = shrinkHorizontally(
-                                                animationSpec = tween(220, easing = FastOutSlowInEasing),
-                                                shrinkTowards = Alignment.Start
-                                            ) + fadeOut(
-                                                animationSpec = tween(120, easing = LinearEasing)
-                                            )
-                                        ) {
-                                            val tabLabel = when (item.label) {
-                                                "Music" -> stringResource(R.string.main_tab_music)
-                                                "Network" -> stringResource(R.string.main_tab_network)
-                                                else -> stringResource(R.string.main_tab_videos)
-                                            }
-                                            Text(
-                                                text = tabLabel,
-                                                fontSize = 15.sp,
-                                                color = contentColor,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Clip,
-                                                modifier = Modifier.padding(start = 8.dp)
-                                            )
-                                        }
+                                    ) {
+                                        Text(
+                                            text = tabLabel,
+                                            fontSize = 14.sp,
+                                            color = contentColor,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(start = 6.dp)
+                                        )
                                     }
                                 }
                             }
                         }
                     }
                 }
-                }
-
-                // Separate Online/Search Circular Button (hidden in Local Mode)
-                val isOnlineSelected = selectedScreen == "Online"
-                if (!localMode) {
-
-                // 🌟 Same inner overlay/box animation as selected tab (Folders screenshot এর মতো)
-                val searchBgAlpha by animateFloatAsState(
-                    targetValue = if (isOnlineSelected) 1f else 0f,
-                    animationSpec = tween(350, easing = FastOutSlowInEasing),
-                    label = "searchBgAlpha"
-                )
-                val searchIconColor by animateColorAsState(
-                    targetValue = if (isOnlineSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    animationSpec = tween(300, easing = FastOutSlowInEasing),
-                    label = "searchIconColor"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .shadow(
-                            elevation = 6.dp,
-                            shape = CircleShape,
-                            ambientColor = Color.Black.copy(alpha = 0.05f),
-                            spotColor = Color.Black.copy(alpha = 0.10f)
-                        )
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(
-                            1.2.dp,
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                            CircleShape
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = ripple(),
-                            onClick = {
-                                selectedScreen = "Online"
-                                viewModel.closeFolder()
-                                viewModel.closePlaylist()
-                            }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    // Active overlay box (primary tint) - solid surface এর উপরে, তাই কখনো transparent না
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                            .background(
-                                if (searchBgAlpha > 0.01f) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f * searchBgAlpha)
-                                else Color.Transparent
-                            )
-                    )
-
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (isOnlineSelected) 1.15f else 1.0f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-                        label = "searchScaleAnim"
-                    )
-
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_tabler_search),
-                        contentDescription = "Online",
-                        tint = searchIconColor,
-                        modifier = Modifier
-                            .size(26.dp)
-                            .scale(iconScale)
-                    )
-                }
-                }
-            }
             }
         }
 

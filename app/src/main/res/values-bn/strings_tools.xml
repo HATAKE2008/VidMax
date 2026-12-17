@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Tools screen -->
+    <string name="tools_title">টুলস</string>
+    <string name="tools_subtitle">উপকারী টুল ও শর্টকাট</string>
+    <string name="tools_section_utilities">ইউটিলিটি</string>
+    <string name="tools_section_community">কমিউনিটি</string>
+    <string name="tools_settings_title">অ্যাপ সেটিংস</string>
+    <string name="tools_settings_sub">থিম, প্লেব্যাক, স্টোরেজ ও ব্যাকআপ</string>
+    <string name="tools_network_title">নেটওয়ার্ক ও স্ট্রিমিং</string>
+    <string name="tools_network_sub">SMB, WebDAV, FTP ও স্ট্রিম লিংক</string>
+    <string name="tools_storage_title">সব ফাইলের অ্যাক্সেস</string>
+    <string name="tools_storage_enabled_sub">সম্পূর্ণ স্টোরেজ অ্যাক্সেস চালু আছে</string>
+    <string name="tools_storage_disabled_sub">সম্পূর্ণ স্টোরেজ অ্যাক্সেস দিতে ট্যাপ করুন</string>
+    <string name="tools_updates_title">আপডেট খুঁজুন</string>
+    <string name="tools_telegram_title">টেলিগ্রাম চ্যানেল</string>
+    <string name="tools_telegram_sub">আর্লি বিল্ড, ফিচার রিকোয়েস্ট ও বাগ রিপোর্ট</string>
+    <string name="tools_github_title">GitHub রিলিজ</string>
+    <string name="tools_github_sub">সোর্স কোড ও রিলিজ নোট</string>
+    <string name="tools_open_link_fail">লিংক খোলা যায়নি</string>
+</resources>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Tools screen -->
+    <string name="tools_title">टूल्स</string>
+    <string name="tools_subtitle">उपयोगी टूल और शॉर्टकट</string>
+    <string name="tools_section_utilities">उपयोगिताएँ</string>
+    <string name="tools_section_community">कम्युनिटी</string>
+    <string name="tools_settings_title">ऐप सेटिंग्स</string>
+    <string name="tools_settings_sub">थीम, प्लेबैक, स्टोरेज और बैकअप</string>
+    <string name="tools_network_title">नेटवर्क व स्ट्रीमिंग</string>
+    <string name="tools_network_sub">SMB, WebDAV, FTP और स्ट्रीम लिंक</string>
+    <string name="tools_storage_title">सभी फ़ाइलों की पहुँच</string>
+    <string name="tools_storage_enabled_sub">पूर्ण स्टोरेज एक्सेस चालू है</string>
+    <string name="tools_storage_disabled_sub">पूर्ण स्टोरेज एक्सेस देने के लिए टैप करें</string>
+    <string name="tools_updates_title">अपडेट जाँचें</string>
+    <string name="tools_telegram_title">टेलीग्राम चैनल</string>
+    <string name="tools_telegram_sub">अर्ली बिल्ड, फ़ीचर रिक्वेस्ट और बग रिपोर्ट</string>
+    <string name="tools_github_title">GitHub रिलीज़</string>
+    <string name="tools_github_sub">सोर्स कोड और रिलीज़ नोट्स</string>
+    <string name="tools_open_link_fail">लिंक नहीं खुल सका</string>
+</resources>

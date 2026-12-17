@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Tools screen -->
+    <string name="tools_title">Tools</string>
+    <string name="tools_subtitle">Utilities and shortcuts</string>
+    <string name="tools_section_utilities">Utilities</string>
+    <string name="tools_section_community">Community</string>
+    <string name="tools_settings_title">App settings</string>
+    <string name="tools_settings_sub">Theme, playback, storage and backups</string>
+    <string name="tools_network_title">Network &amp; streaming</string>
+    <string name="tools_network_sub">SMB, WebDAV, FTP and stream links</string>
+    <string name="tools_storage_title">All files access</string>
+    <string name="tools_storage_enabled_sub">Full storage access enabled</string>
+    <string name="tools_storage_disabled_sub">Tap to allow full storage access</string>
+    <string name="tools_updates_title">Check for updates</string>
+    <string name="tools_telegram_title">Telegram channel</string>
+    <string name="tools_telegram_sub">Early builds, feature requests and bug reports</string>
+    <string name="tools_github_title">GitHub releases</string>
+    <string name="tools_github_sub">Source code and release notes</string>
+    <string name="tools_open_link_fail">Could not open link</string>
+</resources>

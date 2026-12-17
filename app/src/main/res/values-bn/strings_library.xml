@@ -235,5 +235,7 @@
     <string name="main_tab_videos">ভিডিও</string>
     <string name="main_tab_music">মিউজিক</string>
     <string name="main_tab_network">নেটওয়ার্ক</string>
+    <string name="main_tab_online">অনলাইন</string>
+    <string name="main_tab_tools">টুলস</string>
     <string name="main_default_artist">ভাইব মিউজিক</string>
 </resources>
