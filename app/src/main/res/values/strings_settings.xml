@@ -70,6 +70,11 @@
     <string name="sett_search_hint">Search settings</string>
     <string name="sett_search_no_results">No settings found</string>
     <string name="sett_search_no_results_sub">Try a word like theme or gestures</string>
+    <plurals name="sett_search_results_count">
+        <item quantity="one">%1$d setting found</item>
+        <item quantity="other">%1$d settings found</item>
+    </plurals>
+    <string name="comp_search_clear">Clear search</string>
     <string name="sett_header_audio">Audio</string>
     <string name="sett_header_gestures">Gestures &amp; Controls</string>
     <string name="sett_bgplay_title">Background Play</string>
