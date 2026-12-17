@@ -8,8 +8,10 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,6 +29,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.vectorResource
@@ -68,19 +71,19 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
     val searchViewModel: MusicSearchViewModel = hiltViewModel()
     val playerViewModel: MusicPlayerViewModel = hiltViewModel()
 
-    // Unified tab order (Videos, Music, Network, Online, Tools). Persisted
-    // long-press reorder survives, while new tabs are appended to old orders.
-    val sharedPrefs = remember { context.getSharedPreferences("NavPrefs", Context.MODE_PRIVATE) }
-    val defaultTabs = remember { listOf("Videos", "Music", "Network", "Online", "Tools") }
-    var navItemsState by remember {
-        val savedOrderStr = sharedPrefs.getString("nav_order", "") ?: ""
+    // Unified tab order (Videos, Music, Network, Online, Tools). Previously
+    // saved custom orders are honored, with new tabs appended at the end.
+    val navItemsState = remember {
+        val defaultTabs = listOf("Videos", "Music", "Network", "Online", "Tools")
+        val savedOrderStr = context
+            .getSharedPreferences("NavPrefs", Context.MODE_PRIVATE)
+            .getString("nav_order", "") ?: ""
         val savedTabs = if (savedOrderStr.isNotBlank()) {
             savedOrderStr.split(",").filter { it in defaultTabs }.distinct()
         } else {
             emptyList()
         }
-        val orderedTabs = savedTabs + defaultTabs.filter { it !in savedTabs }
-        mutableStateOf(orderedTabs.map { NavItem(it) })
+        (savedTabs + defaultTabs.filter { it !in savedTabs }).map { NavItem(it) }
     }
 
     // Selected screen name tracking
@@ -436,218 +439,17 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                 }
             }
 
-            // UNIFIED FLOATING BOTTOM NAVIGATION
-            // One pill hosts every tab (Videos, Music, Network, Online, Tools)
-            // so the bar stays identical across every main screen. Long-press
-            // drag still reorders tabs and persists the order to NavPrefs.
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 12.dp)
-                    .height(64.dp)
-                    .shadow(
-                        elevation = 10.dp,
-                        shape = RoundedCornerShape(32.dp),
-                        ambientColor = Color.Black.copy(alpha = 0.08f),
-                        spotColor = Color.Black.copy(alpha = 0.18f)
-                    )
-                    .clip(RoundedCornerShape(32.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f),
-                        shape = RoundedCornerShape(32.dp)
-                    )
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
-            ) {
-                val averageTabWidthPx = with(LocalDensity.current) {
-                    if (visibleNavItems.isEmpty()) 0f
-                    else (maxWidth / visibleNavItems.size).toPx()
+            // Unified floating pill (KernelSU-style): equal-width tabs, sliding
+            // indicator, press scale and horizontal drag scrubbing.
+            UnifiedFloatingNavBar(
+                items = visibleNavItems,
+                selectedLabel = selectedScreen,
+                onSelect = { label ->
+                    selectedScreen = label
+                    viewModel.closeFolder()
+                    viewModel.closePlaylist()
                 }
-                var draggedItemIndex by remember { mutableStateOf<Int?>(null) }
-
-                // Merges a reordered visible list back into the full tab order,
-                // keeping hidden tabs (Music/Network/Online when disabled) in place.
-                fun persistVisibleOrder(newVisible: List<NavItem>) {
-                    val hidden = navItemsState.filter { h -> newVisible.none { it.label == h.label } }
-                    navItemsState = newVisible + hidden
-                    sharedPrefs.edit().putString("nav_order", navItemsState.joinToString(",") { it.label }).apply()
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    visibleNavItems.forEach { item ->
-                        key(item.label) {
-                            var offsetX by remember { mutableStateOf(0f) }
-                            val animatedOffsetX by animateFloatAsState(targetValue = offsetX, label = "dragX")
-
-                            val currentIndex = visibleNavItems.indexOf(item)
-                            val isSelected = selectedScreen == item.label
-
-                            val tabWeight by animateFloatAsState(
-                                targetValue = if (isSelected) 2.2f else 1.0f,
-                                animationSpec = tween(350, easing = FastOutSlowInEasing),
-                                label = "tabWeight"
-                            )
-
-                            val contentColor by animateColorAsState(
-                                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                animationSpec = tween(300, easing = FastOutSlowInEasing),
-                                label = "colorAnim"
-                            )
-
-                            val tabBgAlpha by animateFloatAsState(
-                                targetValue = if (isSelected) 1f else 0f,
-                                animationSpec = tween(350, easing = FastOutSlowInEasing),
-                                label = "tabBgAlpha"
-                            )
-
-                            val iconScale by animateFloatAsState(
-                                targetValue = if (isSelected) 1.05f else 1.0f,
-                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-                                label = "scaleAnim"
-                            )
-
-                            val tabIcon = when (item.label) {
-                                "Videos" -> R.drawable.ic_video_library
-                                "Music" -> R.drawable.ic_music_ring
-                                "Network" -> R.drawable.ic_tabler_server
-                                "Online" -> R.drawable.ic_tabler_search
-                                "Tools" -> R.drawable.ic_tabler_tool
-                                else -> R.drawable.ic_video_library
-                            }
-                            val tabLabel = when (item.label) {
-                                "Videos" -> stringResource(R.string.main_tab_videos)
-                                "Music" -> stringResource(R.string.main_tab_music)
-                                "Network" -> stringResource(R.string.main_tab_network)
-                                "Online" -> stringResource(R.string.main_tab_online)
-                                "Tools" -> stringResource(R.string.main_tab_tools)
-                                else -> stringResource(R.string.main_tab_videos)
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(tabWeight)
-                                    .fillMaxHeight()
-                                    .zIndex(if (draggedItemIndex == currentIndex) 1f else 0f)
-                                    .offset { IntOffset(animatedOffsetX.roundToInt(), 0) }
-                                    .pointerInput(item.label) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = { draggedItemIndex = visibleNavItems.indexOf(item) },
-                                            onDragEnd = {
-                                                draggedItemIndex = null
-                                                offsetX = 0f
-                                            },
-                                            onDragCancel = {
-                                                draggedItemIndex = null
-                                                offsetX = 0f
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                offsetX += dragAmount.x
-                                                val currentActiveIndex = visibleNavItems.indexOf(item)
-                                                val offsetThreshold = averageTabWidthPx / 2
-
-                                                if (offsetX > offsetThreshold && currentActiveIndex < visibleNavItems.lastIndex) {
-                                                    val newList = visibleNavItems.toMutableList()
-                                                    val temp = newList[currentActiveIndex]
-                                                    newList[currentActiveIndex] = newList[currentActiveIndex + 1]
-                                                    newList[currentActiveIndex + 1] = temp
-
-                                                    persistVisibleOrder(newList)
-
-                                                    offsetX -= averageTabWidthPx
-                                                    draggedItemIndex = currentActiveIndex + 1
-                                                } else if (offsetX < -offsetThreshold && currentActiveIndex > 0) {
-                                                    val newList = visibleNavItems.toMutableList()
-                                                    val temp = newList[currentActiveIndex]
-                                                    newList[currentActiveIndex] = newList[currentActiveIndex - 1]
-                                                    newList[currentActiveIndex - 1] = temp
-
-                                                    persistVisibleOrder(newList)
-
-                                                    offsetX += averageTabWidthPx
-                                                    draggedItemIndex = currentActiveIndex - 1
-                                                }
-                                            }
-                                        )
-                                    }
-                                    .clip(RoundedCornerShape(26.dp))
-                                    .semantics {
-                                        role = Role.Tab
-                                        selected = isSelected
-                                    }
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = ripple(),
-                                        onClick = {
-                                            selectedScreen = item.label
-                                            viewModel.closeFolder()
-                                            viewModel.closePlaylist()
-                                        }
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                // Active pill highlight inside the unified floating bar.
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(26.dp))
-                                        .background(
-                                            if (tabBgAlpha > 0.01f) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f * tabBgAlpha)
-                                            else Color.Transparent
-                                        )
-                                )
-
-                                Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = tabIcon),
-                                        contentDescription = tabLabel,
-                                        tint = contentColor,
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .scale(iconScale)
-                                    )
-
-                                    AnimatedVisibility(
-                                        visible = isSelected,
-                                        enter = expandHorizontally(
-                                            animationSpec = tween(320, easing = FastOutSlowInEasing),
-                                            expandFrom = Alignment.Start
-                                        ) + fadeIn(
-                                            animationSpec = tween(180, delayMillis = 100, easing = LinearEasing)
-                                        ),
-                                        exit = shrinkHorizontally(
-                                            animationSpec = tween(220, easing = FastOutSlowInEasing),
-                                            shrinkTowards = Alignment.Start
-                                        ) + fadeOut(
-                                            animationSpec = tween(120, easing = LinearEasing)
-                                        )
-                                    ) {
-                                        Text(
-                                            text = tabLabel,
-                                            fontSize = 14.sp,
-                                            color = contentColor,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(start = 6.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            )
         }
 
         // SETTINGS OVERLAY
@@ -692,6 +494,267 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                     context.startActivity(intent)
                 }
             )
+        }
+    }
+}
+
+/**
+ * KernelSU-inspired floating pill navigation bar.
+ *
+ * - One 64dp pill with 4dp inset and equal-width vertical icon + label tabs
+ * - Selected indicator is a 56dp pill that springs between tabs
+ * - Touch press slightly scales the pill and bumps tab icons
+ * - Horizontal drag scrubs the indicator with edge rubber-banding
+ */
+@Composable
+private fun UnifiedFloatingNavBar(
+    items: List<NavItem>,
+    selectedLabel: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (items.isEmpty()) return
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val selectedIndex = items.indexOfFirst { it.label == selectedLabel }.coerceAtLeast(0)
+    val pillPosition = remember { Animatable(selectedIndex.toFloat()) }
+    var dragValue by remember { mutableStateOf<Float?>(null) }
+    var dragStartIndex by remember { mutableStateOf(0) }
+    var dragDistancePx by remember { mutableStateOf(0f) }
+    var panelOffsetPx by remember { mutableStateOf(0f) }
+    var barWidthPx by remember { mutableStateOf(0f) }
+    var isPressed by remember { mutableStateOf(false) }
+
+    val pressProgress by animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "navPress"
+    )
+    val tabScale = 1f + 0.18f * pressProgress
+    val barScale = 1f + if (barWidthPx > 0f) {
+        (with(density) { 16.dp.toPx() } / barWidthPx) * pressProgress
+    } else {
+        0f
+    }
+    val indicatorSpring = remember {
+        spring<Float>(dampingRatio = 0.78f, stiffness = 380f)
+    }
+
+    LaunchedEffect(selectedIndex, items.size) {
+        if (dragValue == null) {
+            pillPosition.animateTo(
+                targetValue = selectedIndex.toFloat(),
+                animationSpec = indicatorSpring
+            )
+        }
+    }
+
+    val contentWidthPx = (barWidthPx - with(density) { 8.dp.toPx() }).coerceAtLeast(0f)
+    val tabWidthPx = contentWidthPx / items.size
+    val tabWidthDp = with(density) { tabWidthPx.toDp() }
+    val displayPosition = dragValue ?: pillPosition.value
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 12.dp)
+            .height(64.dp)
+            .onGloballyPositioned { coordinates ->
+                barWidthPx = coordinates.size.width.toFloat()
+            }
+            .graphicsLayer {
+                scaleX = barScale
+                scaleY = barScale
+            }
+            .shadow(
+                elevation = 10.dp,
+                shape = RoundedCornerShape(32.dp),
+                ambientColor = Color.Black.copy(alpha = 0.08f),
+                spotColor = Color.Black.copy(alpha = 0.18f)
+            )
+            .clip(RoundedCornerShape(32.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+                shape = RoundedCornerShape(32.dp)
+            )
+            .padding(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { translationX = panelOffsetPx }
+        ) {
+            // Sliding selected pill
+            if (tabWidthPx > 0f) {
+                Box(
+                    modifier = Modifier
+                        .width(tabWidthDp)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            translationX = displayPosition * tabWidthPx
+                            val pressScale = 1f + 0.03f * pressProgress
+                            scaleX = pressScale
+                            scaleY = pressScale
+                        }
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(
+                                alpha = 0.10f + 0.10f * pressProgress
+                            ),
+                            shape = RoundedCornerShape(28.dp)
+                        )
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .selectableGroup()
+                    .pointerInput(Unit) {
+                        try {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    isPressed = event.changes.any { it.pressed }
+                                }
+                            }
+                        } finally {
+                            isPressed = false
+                        }
+                    }
+                    .pointerInput(items, tabWidthPx) {
+                        if (tabWidthPx <= 0f) return@pointerInput
+                        val rubberLimitPx = with(density) { 4.dp.toPx() }
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                val pressedIndex = (offset.x / tabWidthPx)
+                                    .toInt()
+                                    .coerceIn(0, items.lastIndex)
+                                dragStartIndex = pressedIndex
+                                dragDistancePx = 0f
+                                panelOffsetPx = 0f
+                                dragValue = pressedIndex.toFloat()
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                dragDistancePx += dragAmount
+                                val rawValue = dragStartIndex + dragDistancePx / tabWidthPx
+                                val maxIndex = (items.size - 1).toFloat()
+                                dragValue = rawValue.coerceIn(0f, maxIndex)
+                                val overshootPx = when {
+                                    rawValue < 0f -> rawValue * tabWidthPx
+                                    rawValue > maxIndex -> (rawValue - maxIndex) * tabWidthPx
+                                    else -> 0f
+                                }
+                                val resisted = overshootPx /
+                                    (1f + kotlin.math.abs(overshootPx) / rubberLimitPx)
+                                panelOffsetPx = (resisted * 0.6f).coerceIn(-rubberLimitPx, rubberLimitPx)
+                            },
+                            onDragEnd = {
+                                val target = (dragValue ?: selectedIndex.toFloat())
+                                    .roundToInt()
+                                    .coerceIn(0, items.lastIndex)
+                                panelOffsetPx = 0f
+                                scope.launch {
+                                    pillPosition.snapTo(target.toFloat())
+                                    dragValue = null
+                                }
+                                if (target != selectedIndex) {
+                                    onSelect(items[target].label)
+                                }
+                            },
+                            onDragCancel = {
+                                panelOffsetPx = 0f
+                                scope.launch {
+                                    pillPosition.animateTo(
+                                        targetValue = selectedIndex.toFloat(),
+                                        animationSpec = indicatorSpring
+                                    )
+                                    dragValue = null
+                                }
+                            }
+                        )
+                    },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { index, item ->
+                    val selected = index == selectedIndex
+                    val tint by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                        },
+                        animationSpec = tween(220),
+                        label = "navTint"
+                    )
+                    val iconRes = when (item.label) {
+                        "Videos" -> R.drawable.ic_video_library
+                        "Music" -> R.drawable.ic_music_ring
+                        "Network" -> R.drawable.ic_tabler_server
+                        "Online" -> R.drawable.ic_tabler_search
+                        "Tools" -> R.drawable.ic_tabler_tool
+                        else -> R.drawable.ic_video_library
+                    }
+                    val label = when (item.label) {
+                        "Videos" -> stringResource(R.string.main_tab_videos)
+                        "Music" -> stringResource(R.string.main_tab_music)
+                        "Network" -> stringResource(R.string.main_tab_network)
+                        "Online" -> stringResource(R.string.main_tab_online)
+                        "Tools" -> stringResource(R.string.main_tab_tools)
+                        else -> stringResource(R.string.main_tab_videos)
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(28.dp))
+                            .semantics {
+                                role = Role.Tab
+                                this.selected = selected
+                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelect(item.label) }
+                            )
+                            .padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = iconRes),
+                            contentDescription = label,
+                            tint = tint,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer {
+                                    scaleX = tabScale
+                                    scaleY = tabScale
+                                }
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = label,
+                            color = tint,
+                            fontSize = 11.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }
