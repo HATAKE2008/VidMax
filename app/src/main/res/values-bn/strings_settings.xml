@@ -10,9 +10,9 @@
     <string name="sett_volume_boost_title">ভলিউম বুস্ট (২০০%)</string>
     <string name="sett_volume_boost_sub">ডিভাইসের সীমার বাইরে সফটওয়্যার শব্দ বাড়ান</string>
     <string name="sett_header_engine">প্লেয়ার ইঞ্জিন</string>
-    <string name="sett_engine_exo_title">ExoPlayer  ·  Media3</string>
+    <string name="sett_engine_exo_title">ExoPlayer · Media3</string>
     <string name="sett_engine_exo_sub">ডিফল্ট — মসৃণ, ব্যাটারি-সাশ্রয়ী প্লেব্যাক</string>
-    <string name="sett_engine_mpv_title">MPV Engine  ·  HW</string>
+    <string name="sett_engine_mpv_title">MPV Engine · HW</string>
     <string name="sett_engine_mpv_sub">হার্ডওয়্যার-ত্বরান্বিত, সমৃদ্ধ কোডেক শক্তি</string>
     <string name="sett_header_playback">প্লেব্যাক</string>
     <string name="sett_resume_title">প্লেব্যাক আবার শুরু করুন</string>
@@ -39,7 +39,7 @@
     <string name="sett_local_sub">শুধু লোকাল মিডিয়া বৈশিষ্ট্য দেখান ও স্ট্রিমিং বিকল্প লুকান</string>
     <string name="sett_header_storage">স্টোরেজ অ্যাক্সেস</string>
     <string name="sett_storage_all_title">সব ফাইলের অ্যাক্সেস</string>
-    <string name="sett_storage_enabled_sub">✓ সম্পূর্ণ স্টোরেজ অ্যাক্সেস চালু আছে</string>
+    <string name="sett_storage_enabled_sub">সম্পূর্ণ স্টোরেজ অ্যাক্সেস চালু আছে</string>
     <string name="sett_storage_perm_sub">সম্পূর্ণ স্টোরেজ ব্যবস্থাপনার অনুমতি</string>
     <string name="sett_storage_allow_title">সব ফাইলের অ্যাক্সেস দিন</string>
     <string name="sett_storage_allow_sub">অতিরিক্ত প্রশ্ন ছাড়া সরানো, নাম বদল, ফোল্ডার তৈরি ও মুছতে প্রয়োজন</string>
@@ -47,7 +47,7 @@
     <string name="sett_update_notif_title">আপডেট বিজ্ঞপ্তি</string>
     <string name="sett_update_notif_sub">নতুন সংস্করণ এলে আমাকে জানান</string>
     <string name="sett_check_updates_title">আপডেট দেখুন</string>
-    <string name="sett_checking_updates">গিটহাব দেখা হচ্ছে…</string>
+    <string name="sett_checking_updates">গিটহাব দেখা হচ্ছে</string>
     <string name="sett_header_backup">ব্যাকআপ ও পুনরুদ্ধার</string>
     <string name="sett_export_title">সেটিংস রপ্তানি করুন</string>
     <string name="sett_export_sub">JSON ব্যাকআপ ফাইলে সেটিংস সংরক্ষণ করুন</string>
@@ -65,6 +65,50 @@
     <string name="sett_export_fail">সেটিংস রপ্তানি করা যায়নি</string>
     <string name="sett_import_ok">সেটিংস সফলভাবে আমদানি হয়েছে</string>
     <string name="sett_import_invalid">অবৈধ বা অসমর্থিত সেটিংস ব্যাকআপ</string>
+
+    <!-- Settings pages, search, gestures & audio -->
+    <string name="sett_skipsilence_title">নীরবতা এড়িয়ে যান</string>
+    <string name="sett_skipsilence_sub">মিউজিক ও অডিও প্লেব্যাকের সময় নীরব অংশগুলো এড়িয়ে যান</string>
+    <string name="sett_search_hint">সেটিংস খুঁজুন</string>
+    <string name="sett_search_no_results">কোনো সেটিংস পাওয়া যায়নি</string>
+    <string name="sett_search_no_results_sub">অন্য শব্দ দিয়ে দেখুন, যেমন থিম বা জেসচার</string>
+    <string name="sett_header_audio">অডিও</string>
+    <string name="sett_header_gestures">জেসচার ও নিয়ন্ত্রণ</string>
+    <string name="sett_bgplay_title">ব্যাকগ্রাউন্ড প্লে</string>
+    <string name="sett_bgplay_sub">অ্যাপ থেকে বেরিয়ে গেলেও অডিও বাজতে থাকবে</string>
+    <string name="sett_autohide_title">প্লেয়ার নিয়ন্ত্রণ স্বয়ংক্রিয়ভাবে লুকান</string>
+    <string name="sett_autohide_sub">কিছুক্ষণ নিষ্ক্রিয় থাকলে নিয়ন্ত্রণ লুকিয়ে যাবে</string>
+    <string name="sett_gesture_brightness_title">উজ্জ্বলতা জেসচার</string>
+    <string name="sett_gesture_brightness_sub">উজ্জ্বলতা বদলাতে বাঁ দিক থেকে উপরে বা নিচে সোয়াইপ করুন</string>
+    <string name="sett_gesture_volume_title">ভলিউম জেসচার</string>
+    <string name="sett_gesture_volume_sub">ভলিউম বদলাতে ডান দিক থেকে উপরে বা নিচে সোয়াইপ করুন</string>
+    <string name="sett_pinch_title">পিঞ্চ করে জুম</string>
+    <string name="sett_pinch_sub">ভিডিও জুম করতে পিঞ্চ করুন</string>
+    <string name="sett_hseek_title">সোয়াইপ করে খুঁজুন</string>
+    <string name="sett_hseek_sub">ভিডিওতে সামনে-পেছনে যেতে বাঁ বা ডানে সোয়াইপ করুন</string>
+    <string name="sett_dtap_indicator_title">ডাবল-ট্যাপ সূচক</string>
+    <string name="sett_dtap_indicator_sub">ডাবল-ট্যাপ করলে খোঁজার সূচক দেখান</string>
+    <string name="sett_dtap_seek_title">ডাবল-ট্যাপ স্কিপ</string>
+    <string name="sett_dtap_seek_sub">ডাবল-ট্যাপে যত সেকেন্ড এগোবেন-পেছোবেন</string>
+    <string name="sett_page_storage_backup">স্টোরেজ ও ব্যাকআপ</string>
+    <string name="sett_page_about">সম্পর্কে</string>
+    <string name="sett_nav_group_look">চেহারা ও অনুভূতি</string>
+    <string name="sett_nav_group_player">প্লেয়ার</string>
+    <string name="sett_nav_group_data">লাইব্রেরি ও ডেটা</string>
+    <string name="sett_nav_group_app">অ্যাপ</string>
+    <string name="sett_nav_appearance_sub">থিম, ডার্ক মোড, ভাষা, ফন্ট</string>
+    <string name="sett_nav_playback_sub">রিজিউম, ইঞ্জিন, প্লেয়ার বোতাম</string>
+    <string name="sett_nav_gestures_sub">সোয়াইপ, পিঞ্চ, ডাবল-ট্যাপ</string>
+    <string name="sett_nav_audio_sub">ভলিউম বুস্ট, নীরবতা এড়ানো</string>
+    <string name="sett_nav_library_sub">মিউজিক প্লেয়ার, লোকাল মোড</string>
+    <string name="sett_nav_storage_sub">সব ফাইলের অ্যাক্সেস, ব্যাকআপ ও পুনরুদ্ধার</string>
+    <string name="sett_nav_updates_sub">নতুন সংস্করণ দেখুন</string>
+    <string name="sett_nav_about_sub">সংস্করণ, লিংক, লাইসেন্স</string>
+    <string name="sett_cd_back">ফিরে যান</string>
+    <string name="sett_cd_storage_enabled">চালু</string>
+    <string name="sett_cd_remove_font">ফন্ট মুছুন</string>
+    <string name="sett_import_font_hint">আমদানি\n.ttf / .otf</string>
+    <string name="sett_installed_version">ইনস্টল করা · v%1$s</string>
 
     <!-- Shared components -->
     <string name="comp_conn_add_title">সংযোগ যোগ করুন</string>

@@ -10,9 +10,9 @@
     <string name="sett_volume_boost_title">Volume Boost (200%)</string>
     <string name="sett_volume_boost_sub">Amplify software sound beyond device limits</string>
     <string name="sett_header_engine">Player Engine</string>
-    <string name="sett_engine_exo_title">ExoPlayer  ·  Media3</string>
+    <string name="sett_engine_exo_title">ExoPlayer · Media3</string>
     <string name="sett_engine_exo_sub">Default — smooth, battery-efficient playback</string>
-    <string name="sett_engine_mpv_title">MPV Engine  ·  HW</string>
+    <string name="sett_engine_mpv_title">MPV Engine · HW</string>
     <string name="sett_engine_mpv_sub">Hardware-accelerated, codec-rich powerhouse</string>
     <string name="sett_header_playback">Playback</string>
     <string name="sett_resume_title">Resume Playback</string>
@@ -39,7 +39,7 @@
     <string name="sett_local_sub">Show only local media features and hide streaming-related options</string>
     <string name="sett_header_storage">Storage Access</string>
     <string name="sett_storage_all_title">All Files Access</string>
-    <string name="sett_storage_enabled_sub">✓ Full storage access enabled</string>
+    <string name="sett_storage_enabled_sub">Full storage access enabled</string>
     <string name="sett_storage_perm_sub">Full storage management permission</string>
     <string name="sett_storage_allow_title">Allow All Files Access</string>
     <string name="sett_storage_allow_sub">Required for move, rename, create folder and delete without extra prompts</string>
@@ -47,7 +47,7 @@
     <string name="sett_update_notif_title">Update Notifications</string>
     <string name="sett_update_notif_sub">Notify me when a new version is released</string>
     <string name="sett_check_updates_title">Check for Updates</string>
-    <string name="sett_checking_updates">Checking GitHub…</string>
+    <string name="sett_checking_updates">Checking GitHub</string>
     <string name="sett_header_backup">Backup &amp; Restore</string>
     <string name="sett_export_title">Export Settings</string>
     <string name="sett_export_sub">Save settings to a JSON backup file</string>
@@ -67,9 +67,9 @@
     <string name="sett_import_invalid">Invalid or unsupported settings backup</string>
 
     <!-- Flow-style redesign (Nov 2026): search + gestures + audio -->
-    <string name="sett_search_hint">Search settings…</string>
+    <string name="sett_search_hint">Search settings</string>
     <string name="sett_search_no_results">No settings found</string>
-    <string name="sett_search_no_results_sub">Try another word, like theme or gestures.</string>
+    <string name="sett_search_no_results_sub">Try a word like theme or gestures</string>
     <string name="sett_header_audio">Audio</string>
     <string name="sett_header_gestures">Gestures &amp; Controls</string>
     <string name="sett_bgplay_title">Background Play</string>
@@ -90,9 +90,8 @@
     <string name="sett_dtap_seek_sub">Seconds to skip on double-tap</string>
     <string name="sett_skipsilence_title">Skip Silence</string>
     <string name="sett_skipsilence_sub">Skip silent parts during music and audio playback</string>
-    <string name="sett_new_badge">NEW</string>
 
-    <!-- Flow-style separate pages (Nov 2026): Home nav rows + sub-screens -->
+    <!-- Settings page navigation + shared labels -->
     <string name="sett_page_storage_backup">Storage &amp; Backup</string>
     <string name="sett_page_about">About</string>
     <string name="sett_nav_group_look">Look &amp; Feel</string>
@@ -107,6 +106,11 @@
     <string name="sett_nav_storage_sub">All files access, backup &amp; restore</string>
     <string name="sett_nav_updates_sub">Check for new versions</string>
     <string name="sett_nav_about_sub">Version, links, licence</string>
+    <string name="sett_cd_back">Back</string>
+    <string name="sett_cd_storage_enabled">Enabled</string>
+    <string name="sett_cd_remove_font">Remove font</string>
+    <string name="sett_import_font_hint">Import\n.ttf / .otf</string>
+    <string name="sett_installed_version">Installed · v%1$s</string>
 
     <!-- Shared components -->
     <string name="comp_conn_add_title">Add Connection</string>

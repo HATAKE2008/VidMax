@@ -10,9 +10,9 @@
     <string name="sett_volume_boost_title">वॉल्यूम बूस्ट (200%)</string>
     <string name="sett_volume_boost_sub">डिवाइस की सीमा से आगे सॉफ़्टवेयर ध्वनि बढ़ाएं</string>
     <string name="sett_header_engine">प्लेयर इंजन</string>
-    <string name="sett_engine_exo_title">ExoPlayer  ·  Media3</string>
+    <string name="sett_engine_exo_title">ExoPlayer · Media3</string>
     <string name="sett_engine_exo_sub">डिफ़ॉल्ट — सहज, बैटरी-कुशल प्लेबैक</string>
-    <string name="sett_engine_mpv_title">MPV Engine  ·  HW</string>
+    <string name="sett_engine_mpv_title">MPV Engine · HW</string>
     <string name="sett_engine_mpv_sub">हार्डवेयर-त्वरित, समृद्ध कोडेक शक्ति</string>
     <string name="sett_header_playback">प्लेबैक</string>
     <string name="sett_resume_title">प्लेबैक फिर से शुरू करें</string>
@@ -39,7 +39,7 @@
     <string name="sett_local_sub">केवल लोकल मीडिया सुविधाएं दिखाएं और स्ट्रीमिंग विकल्प छिपाएं</string>
     <string name="sett_header_storage">स्टोरेज एक्सेस</string>
     <string name="sett_storage_all_title">सभी फ़ाइलों का एक्सेस</string>
-    <string name="sett_storage_enabled_sub">✓ पूर्ण स्टोरेज एक्सेस चालू है</string>
+    <string name="sett_storage_enabled_sub">पूर्ण स्टोरेज एक्सेस चालू है</string>
     <string name="sett_storage_perm_sub">पूर्ण स्टोरेज प्रबंधन अनुमति</string>
     <string name="sett_storage_allow_title">सभी फ़ाइलों का एक्सेस दें</string>
     <string name="sett_storage_allow_sub">बिना अतिरिक्त पूछे ले जाने, नाम बदलने, फ़ोल्डर बनाने और हटाने हेतु आवश्यक</string>
@@ -47,7 +47,7 @@
     <string name="sett_update_notif_title">अपडेट सूचनाएं</string>
     <string name="sett_update_notif_sub">नया संस्करण आने पर मुझे सूचित करें</string>
     <string name="sett_check_updates_title">अपडेट देखें</string>
-    <string name="sett_checking_updates">GitHub देखा जा रहा है…</string>
+    <string name="sett_checking_updates">GitHub देखा जा रहा है</string>
     <string name="sett_header_backup">बैकअप व पुनर्स्थापना</string>
     <string name="sett_export_title">सेटिंग्स निर्यात करें</string>
     <string name="sett_export_sub">JSON बैकअप फ़ाइल में सेटिंग्स सहेजें</string>
@@ -65,6 +65,50 @@
     <string name="sett_export_fail">सेटिंग्स निर्यात नहीं हो सकीं</string>
     <string name="sett_import_ok">सेटिंग्स सफलतापूर्वक आयात हुईं</string>
     <string name="sett_import_invalid">अमान्य या असमर्थित सेटिंग्स बैकअप</string>
+
+    <!-- Settings pages, search, gestures & audio -->
+    <string name="sett_skipsilence_title">साइलेंस स्किप करें</string>
+    <string name="sett_skipsilence_sub">म्यूज़िक और ऑडियो प्लेबैक के दौरान शांत हिस्सों को छोड़ें</string>
+    <string name="sett_search_hint">सेटिंग्स खोजें</string>
+    <string name="sett_search_no_results">कोई सेटिंग्स नहीं मिलीं</string>
+    <string name="sett_search_no_results_sub">कोई दूसरा शब्द आज़माएँ, जैसे थीम या जेस्चर</string>
+    <string name="sett_header_audio">ऑडियो</string>
+    <string name="sett_header_gestures">जेस्चर व नियंत्रण</string>
+    <string name="sett_bgplay_title">बैकग्राउंड प्ले</string>
+    <string name="sett_bgplay_sub">ऐप से बाहर निकलने पर भी ऑडियो बजता रहे</string>
+    <string name="sett_autohide_title">प्लेयर नियंत्रण अपने-आप छिपाएं</string>
+    <string name="sett_autohide_sub">कुछ सेकंड तक निष्क्रिय रहने पर नियंत्रण छिप जाएं</string>
+    <string name="sett_gesture_brightness_title">ब्राइटनेस जेस्चर</string>
+    <string name="sett_gesture_brightness_sub">ब्राइटनेस बदलने के लिए बाईं ओर ऊपर या नीचे स्वाइप करें</string>
+    <string name="sett_gesture_volume_title">वॉल्यूम जेस्चर</string>
+    <string name="sett_gesture_volume_sub">वॉल्यूम बदलने के लिए दाईं ओर ऊपर या नीचे स्वाइप करें</string>
+    <string name="sett_pinch_title">पिंच करके ज़ूम</string>
+    <string name="sett_pinch_sub">वीडियो ज़ूम करने के लिए पिंच करें</string>
+    <string name="sett_hseek_title">स्वाइप करके स्किप</string>
+    <string name="sett_hseek_sub">वीडियो में आगे-पीछे जाने के लिए बाएँ या दाएँ स्वाइप करें</string>
+    <string name="sett_dtap_indicator_title">डबल-टैप संकेतक</string>
+    <string name="sett_dtap_indicator_sub">डबल-टैप करने पर स्किप संकेतक दिखाएं</string>
+    <string name="sett_dtap_seek_title">डबल-टैप स्किप</string>
+    <string name="sett_dtap_seek_sub">डबल-टैप पर कितने सेकंड आगे-पीछे जाएं</string>
+    <string name="sett_page_storage_backup">स्टोरेज व बैकअप</string>
+    <string name="sett_page_about">ऐप के बारे में</string>
+    <string name="sett_nav_group_look">रूप-रंग</string>
+    <string name="sett_nav_group_player">प्लेयर</string>
+    <string name="sett_nav_group_data">लाइब्रेरी व डेटा</string>
+    <string name="sett_nav_group_app">ऐप</string>
+    <string name="sett_nav_appearance_sub">थीम, डार्क मोड, भाषा, फ़ॉन्ट</string>
+    <string name="sett_nav_playback_sub">रीज़्यूम, इंजन, प्लेयर बटन</string>
+    <string name="sett_nav_gestures_sub">स्वाइप, पिंच, डबल-टैप</string>
+    <string name="sett_nav_audio_sub">वॉल्यूम बूस्ट, साइलेंस स्किप</string>
+    <string name="sett_nav_library_sub">म्यूज़िक प्लेयर, लोकल मोड</string>
+    <string name="sett_nav_storage_sub">सभी फ़ाइलों की पहुँच, बैकअप व रिस्टोर</string>
+    <string name="sett_nav_updates_sub">नए संस्करण देखें</string>
+    <string name="sett_nav_about_sub">संस्करण, लिंक, लाइसेंस</string>
+    <string name="sett_cd_back">वापस</string>
+    <string name="sett_cd_storage_enabled">सक्षम</string>
+    <string name="sett_cd_remove_font">फ़ॉन्ट हटाएँ</string>
+    <string name="sett_import_font_hint">आयात करें\n.ttf / .otf</string>
+    <string name="sett_installed_version">इंस्टॉल किया गया · v%1$s</string>
 
     <!-- Shared components -->
     <string name="comp_conn_add_title">कनेक्शन जोड़ें</string>

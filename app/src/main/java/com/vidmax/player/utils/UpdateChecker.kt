@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
  */
 object UpdateChecker {
 
-    const val REPO = "HATAKE2008/vidamx"
+    const val REPO = "HATAKE2008/VidMax"
     const val RELEASES_URL = "https://github.com/$REPO/releases"
     private const val API_LATEST = "https://api.github.com/repos/$REPO/releases/latest"
 
