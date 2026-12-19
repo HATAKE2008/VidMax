@@ -577,27 +577,10 @@ private fun UnifiedFloatingNavBar(
                 spotColor = Color.Black.copy(alpha = 0.18f)
             )
             .clip(RoundedCornerShape(32.dp))
-            // Translucent glass base: content behind the bar stays visible
-            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.42f))
-            // Subtle glass sheen (brighter at the top edge)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.14f),
-                        Color.White.copy(alpha = 0.02f),
-                        Color.White.copy(alpha = 0.06f)
-                    )
-                )
-            )
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .border(
                 width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.38f),
-                        Color.White.copy(alpha = 0.08f),
-                        Color.White.copy(alpha = 0.16f)
-                    )
-                ),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
                 shape = RoundedCornerShape(32.dp)
             )
             .padding(4.dp)
@@ -620,11 +603,11 @@ private fun UnifiedFloatingNavBar(
                             scaleY = pressScale
                         }
                         .clip(RoundedCornerShape(28.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
                         .border(
                             width = 1.dp,
                             color = MaterialTheme.colorScheme.primary.copy(
-                                alpha = 0.18f + 0.12f * pressProgress
+                                alpha = 0.10f + 0.10f * pressProgress
                             ),
                             shape = RoundedCornerShape(28.dp)
                         )
