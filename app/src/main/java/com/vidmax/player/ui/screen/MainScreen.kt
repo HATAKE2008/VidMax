@@ -607,36 +607,8 @@ private fun UnifiedFloatingNavBar(
                 .fillMaxSize()
                 .graphicsLayer { translationX = panelOffsetPx }
         ) {
-            // Sliding selected pill + soft blue glow (KernelSU-style halo)
+            // Sliding selected pill
             if (tabWidthPx > 0f) {
-                // Glow halo: bleeds slightly past the pill edge like the reference
-                Box(
-                    modifier = Modifier
-                        .width(tabWidthDp)
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            translationX = displayPosition * tabWidthPx
-                            scaleX = 1.12f
-                            scaleY = 1.20f
-                        }
-                        .drawBehind {
-                            val glowCenter = Offset(size.width * 0.28f, size.height * 0.5f)
-                            val glowRadius = size.maxDimension * 0.82f
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color(0xFF3D7EFF).copy(alpha = 0.55f),
-                                        Color(0xFF3D7EFF).copy(alpha = 0.22f),
-                                        Color.Transparent
-                                    ),
-                                    center = glowCenter,
-                                    radius = glowRadius
-                                ),
-                                radius = glowRadius,
-                                center = glowCenter
-                            )
-                        }
-                )
                 Box(
                     modifier = Modifier
                         .width(tabWidthDp)
@@ -648,21 +620,11 @@ private fun UnifiedFloatingNavBar(
                             scaleY = pressScale
                         }
                         .clip(RoundedCornerShape(28.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color(0xFF3D7EFF).copy(alpha = 0.34f),
-                                    Color(0xFF3D7EFF).copy(alpha = 0.06f)
-                                )
-                            )
-                        )
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f))
                         .border(
                             width = 1.dp,
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color(0xFF8FB4FF).copy(alpha = 0.45f + 0.15f * pressProgress),
-                                    Color(0xFF3D7EFF).copy(alpha = 0.12f)
-                                )
+                            color = MaterialTheme.colorScheme.primary.copy(
+                                alpha = 0.18f + 0.12f * pressProgress
                             ),
                             shape = RoundedCornerShape(28.dp)
                         )
@@ -744,8 +706,7 @@ private fun UnifiedFloatingNavBar(
                     val selected = index == selectedIndex
                     val tint by animateColorAsState(
                         targetValue = if (selected) {
-                            // Soft blue-white reads clearly on the blue glow
-                            Color(0xFFE8F1FF)
+                            MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
                         },
