@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -33,6 +34,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -46,20 +49,29 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.vidmax.player.R
 import com.vidmax.player.data.model.VideoItem
+import com.vidmax.player.ui.components.GlassBackdropState
+import com.vidmax.player.ui.components.GlassEdgeStrokes
 import com.vidmax.player.ui.components.UpdateResultDialog
+import com.vidmax.player.ui.components.glassBackdropSource
+import com.vidmax.player.ui.components.glassCapsuleBackdrop
+import com.vidmax.player.ui.components.glassEdgeRim
+import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.utils.UpdateChecker
 import com.vidmax.player.viewmodel.LibraryViewModel
 import com.vidmax.player.viewmodel.MusicHomeViewModel
 import com.vidmax.player.viewmodel.MusicPlayerViewModel
 import com.vidmax.player.viewmodel.MusicSearchViewModel
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sign
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -216,8 +228,14 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
 
     val showMusicRecentBar = (selectedScreen == "Music" || openedPlaylistTitle.isNotEmpty()) && recentMusicTitle.isNotEmpty()
 
+    val backdropState = rememberGlassBackdrop(backgroundColor = MaterialTheme.colorScheme.background)
+
     Box(modifier = Modifier.fillMaxSize().nestedScroll(nestedScrollConnection)) {
-        Scaffold(containerColor = MaterialTheme.colorScheme.background) { paddingValues ->
+        Scaffold(
+            modifier = Modifier.glassBackdropSource(backdropState),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        ) { paddingValues ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -444,16 +462,17 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                 }
             }
 
-            // Unified floating pill (KernelSU-style): equal-width tabs, sliding
-            // indicator, press scale and horizontal drag scrubbing.
+            // Unified floating glass pill (Miuix / KernelSU HyperOS 4 style)
             UnifiedFloatingNavBar(
                 items = visibleNavItems,
                 selectedLabel = selectedScreen,
+                backdropState = backdropState,
                 onSelect = { label ->
                     selectedScreen = label
                     viewModel.closeFolder()
                     viewModel.closePlaylist()
-                }
+                },
+                modifier = Modifier.align(Alignment.CenterHorizontally)
             )
         }
 
@@ -504,39 +523,41 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
 }
 
 /**
- * KernelSU / Miuix-style floating glass navigation pill.
+ * KernelSU / Miuix HyperOS 4-style floating glass navigation pill.
  *
- * - Translucent glass capsule (64dp, 4dp inset) with sheen, rim light and shadow
- * - Equal-width vertical icon + label destinations (25dp icons, 11sp labels)
- * - Selected indicator is a tinted glass pill that overhangs its slot by 5dp
- * - Pressing previews the hovered destination; dragging scrubs the indicator
- * - Independent leading/trailing springs stretch the pill while it travels,
- *   and it squeezes at the capsule edges
- * - Pressing scales the indicator down (0.9) and intensifies its glow; the
- *   pressed destination dims to 60% like Miuix's glass navigation bar
+ * - Real-time blurred backdrop shaded with Miuix `PuredThinGlass` (API 33+ AGSL,
+ *   API 31–32 RenderEffect blur fallback, translucent glass fallback below API 31)
+ * - Directional hemispheric specular rim light along capsule and indicator edges
+ * - Neutral frosted glass indicator pill (no colored glow) with 3.5dp concentric inset
+ * - Independent leading/trailing springs, press scale, edge rubber-banding, RTL
+ *   coordinate mapping and haptic scrubbing feedback
+ * - Crisp white 24dp icons and 11sp labels in dark mode
  */
 @Composable
 private fun UnifiedFloatingNavBar(
     items: List<NavItem>,
     selectedLabel: String,
+    backdropState: GlassBackdropState,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
 
     val density = LocalDensity.current
+    val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val selectedIndex = items.indexOfFirst { it.label == selectedLabel }.coerceAtLeast(0)
     val colors = MaterialTheme.colorScheme
     val isDark = colors.background.luminance() < 0.5f
-    val primary = colors.primary
-    val pillShape = RoundedCornerShape(32.dp)
-    val indicatorShape = RoundedCornerShape(28.dp)
+    val pillShape = CircleShape
+    val indicatorShape = CircleShape
 
     val contentStartPx = with(density) { 8.dp.toPx() }
     val contentInsetPx = contentStartPx
-    val overhangPx = with(density) { 5.dp.toPx() }
-    val indicatorInsetVerticalPx = with(density) { 4.dp.toPx() }
+    val overhangPx = with(density) { 4.5.dp.toPx() } // 8 - 4.5 = 3.5dp concentric edge gap
+    val indicatorInsetVerticalPx = with(density) { 3.5.dp.toPx() }
+    val rubberBandPx = with(density) { 3.5.dp.toPx() }
 
     var barWidthPx by remember { mutableFloatStateOf(0f) }
     var pressedIndex by remember { mutableIntStateOf(-1) }
@@ -544,6 +565,18 @@ private fun UnifiedFloatingNavBar(
 
     val leftAnim = remember { Animatable(0f) }
     val rightAnim = remember { Animatable(0f) }
+    val panelOffsetAnim = remember { Animatable(0f) }
+
+    val panelOffset by remember(rubberBandPx) {
+        derivedStateOf {
+            if (barWidthPx <= 0f) {
+                0f
+            } else {
+                val fraction = (panelOffsetAnim.value / barWidthPx).coerceIn(-1f, 1f)
+                rubberBandPx * fraction.sign * EaseOut.transform(abs(fraction))
+            }
+        }
+    }
 
     // Miuix GlassMotion springs: (damping, response) -> stiffness = (2*pi/response)^2
     val leadingSpring = remember {
@@ -555,15 +588,20 @@ private fun UnifiedFloatingNavBar(
     val dragFollowSpring = remember {
         spring<Float>(dampingRatio = 1f, stiffness = 1754f, visibilityThreshold = 0.0015f)
     }
+    val panelResetSpring = remember {
+        spring<Float>(dampingRatio = 1f, stiffness = 300f, visibilityThreshold = 0.5f)
+    }
 
     fun slotWidthPx(): Float {
         val usable = barWidthPx - contentStartPx - contentInsetPx
         return if (usable <= 0f) 0f else usable / items.size
     }
 
-    fun targetLeftPx(index: Int): Float = contentStartPx - overhangPx + index * slotWidthPx()
+    fun visualIndex(index: Int): Int = if (isLtr) index else items.lastIndex - index
 
-    fun targetRightPx(index: Int): Float = contentStartPx + overhangPx + (index + 1) * slotWidthPx()
+    fun targetLeftPx(index: Int): Float = contentStartPx - overhangPx + visualIndex(index) * slotWidthPx()
+
+    fun targetRightPx(index: Int): Float = contentStartPx + overhangPx + (visualIndex(index) + 1) * slotWidthPx()
 
     fun clampBounds(left: Float, right: Float): Pair<Float, Float> {
         val minEdge = (contentStartPx - overhangPx).coerceIn(0f, barWidthPx / 2f)
@@ -596,7 +634,7 @@ private fun UnifiedFloatingNavBar(
     }
 
     // Settle the indicator on the committed selection whenever it changes or a drag ends.
-    LaunchedEffect(selectedIndex, items, barWidthPx, dragging) {
+    LaunchedEffect(selectedIndex, items, barWidthPx, dragging, isLtr) {
         if (dragging) return@LaunchedEffect
         if (slotWidthPx() <= 0f) return@LaunchedEffect
         val targetL = targetLeftPx(selectedIndex)
@@ -625,9 +663,11 @@ private fun UnifiedFloatingNavBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .widthIn(max = 440.dp)
             .padding(horizontal = 16.dp)
-            .padding(bottom = 12.dp)
-            .height(64.dp)
+            .padding(bottom = 10.dp)
+            .height(60.dp)
+            .graphicsLayer { translationX = panelOffset }
             .onGloballyPositioned { coordinates ->
                 barWidthPx = coordinates.size.width.toFloat()
             }
@@ -635,45 +675,18 @@ private fun UnifiedFloatingNavBar(
                 elevation = 14.dp,
                 shape = pillShape,
                 ambientColor = Color.Black.copy(alpha = if (isDark) 0.30f else 0.10f),
-                spotColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.22f)
+                spotColor = Color.Black.copy(alpha = if (isDark) 0.48f else 0.22f)
             )
             .clip(pillShape)
-            // Translucent glass body
-            .background(
-                colors.surfaceContainer.copy(alpha = if (isDark) 0.90f else 0.94f)
-            )
-            // Glass sheen: light catches the top edge, then settles toward the bottom
-            .background(
-                Brush.verticalGradient(
-                    colors = if (isDark) listOf(
-                        Color.White.copy(alpha = 0.11f),
-                        Color.White.copy(alpha = 0.015f),
-                        Color.White.copy(alpha = 0.06f)
-                    ) else listOf(
-                        Color.White.copy(alpha = 0.60f),
-                        Color.White.copy(alpha = 0.12f),
-                        Color.White.copy(alpha = 0.34f)
-                    )
-                )
-            )
-            // Rim light
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = if (isDark) listOf(
-                        Color.White.copy(alpha = 0.40f),
-                        Color.White.copy(alpha = 0.10f),
-                        Color.White.copy(alpha = 0.18f)
-                    ) else listOf(
-                        Color.White.copy(alpha = 0.95f),
-                        colors.onSurface.copy(alpha = 0.10f),
-                        Color.White.copy(alpha = 0.55f)
-                    )
-                ),
-                shape = pillShape
+            .glassCapsuleBackdrop(
+                backdrop = backdropState,
+                isDark = isDark,
+                fallbackColor = colors.surfaceContainer,
+                blurRadius = 20.dp,
+                stroke = if (isDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight
             )
     ) {
-        // Tinted glass indicator: overhangs its slot and squeezes at the bar edges
+        // Neutral frosted glass indicator pill with concentric inset and specular rim
         if (barWidthPx > 0f) {
             Box(
                 modifier = Modifier
@@ -687,12 +700,12 @@ private fun UnifiedFloatingNavBar(
                         if (width <= 1) {
                             val placeable = measurable.measure(Constraints.fixed(0, 0))
                             layout(constraints.maxWidth, constraints.maxHeight) {
-                                placeable.placeRelative(0, 0)
+                                placeable.place(0, 0)
                             }
                         } else {
                             val placeable = measurable.measure(Constraints.fixed(width, height))
                             layout(constraints.maxWidth, constraints.maxHeight) {
-                                placeable.placeRelative(
+                                placeable.place(
                                     bounds.first.roundToInt(),
                                     ((constraints.maxHeight - height) / 2f).roundToInt()
                                 )
@@ -700,65 +713,53 @@ private fun UnifiedFloatingNavBar(
                         }
                     }
                     .graphicsLayer {
-                        val s = 1f - 0.10f * pressProgress
+                        val s = 1f - 0.08f * pressProgress
                         scaleX = s
                         scaleY = s
                     }
                     .clip(indicatorShape)
                     .drawBehind {
-                        // Neutral glass tint so the pill reads on any wallpaper
+                        // Neutral frosted pill fill matching KernelSU/Miuix reference
                         drawRect(
                             color = if (isDark) {
-                                Color.White.copy(alpha = 0.09f + 0.05f * pressProgress)
+                                Color.White.copy(alpha = 0.13f + 0.10f * pressProgress)
                             } else {
-                                Color.Black.copy(alpha = 0.06f + 0.05f * pressProgress)
+                                Color.Black.copy(alpha = 0.07f + 0.07f * pressProgress)
                             }
                         )
-                        // Soft theme-tinted glow pooling toward the bottom-left
-                        val glowCenter = Offset(size.width * 0.22f, size.height * 0.78f)
-                        val glowRadius = size.width.coerceAtLeast(size.height) * 1.05f
-                        val glowStrength = if (isDark) {
-                            0.50f + 0.18f * pressProgress
-                        } else {
-                            0.22f + 0.10f * pressProgress
-                        }
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    primary.copy(alpha = glowStrength),
-                                    primary.copy(alpha = glowStrength * 0.35f),
-                                    primary.copy(alpha = 0f)
-                                ),
-                                center = glowCenter,
-                                radius = glowRadius
-                            )
-                        )
-                        // Top glass sheen
+                        // Subtle vertical inner frosted highlight sheen
                         drawRect(
                             brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (isDark) 0.14f else 0.35f),
+                                colors = if (isDark) listOf(
+                                    Color.White.copy(alpha = 0.06f),
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.035f)
+                                ) else listOf(
+                                    Color.White.copy(alpha = 0.32f),
                                     Color.Transparent
-                                ),
-                                startY = 0f,
-                                endY = size.height * 0.58f
+                                )
                             )
                         )
-                    }
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.linearGradient(
-                            colors = if (isDark) listOf(
-                                Color.White.copy(alpha = 0.42f),
-                                primary.copy(alpha = 0.32f + 0.15f * pressProgress),
-                                Color.White.copy(alpha = 0.10f)
-                            ) else listOf(
-                                Color.White.copy(alpha = 0.90f),
-                                primary.copy(alpha = 0.35f),
-                                Color.Black.copy(alpha = 0.05f)
+                        // Soft luminous center glow while pressed/scrubbing
+                        if (pressProgress > 0.01f) {
+                            val glowRadius = size.width.coerceAtLeast(size.height) * 0.72f
+                            val glowAlpha = (if (isDark) 0.10f else 0.16f) * pressProgress
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = glowAlpha),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.5f, size.height * 0.5f),
+                                    radius = glowRadius
+                                )
                             )
-                        ),
-                        shape = indicatorShape
+                        }
+                    }
+                    .glassEdgeRim(
+                        config = if (isDark) GlassEdgeStrokes.IndicatorDark else GlassEdgeStrokes.IndicatorLight,
+                        alpha = 0.85f + 0.15f * pressProgress,
+                        isDark = isDark
                     )
             )
         }
@@ -767,7 +768,7 @@ private fun UnifiedFloatingNavBar(
             modifier = Modifier
                 .fillMaxSize()
                 .selectableGroup()
-                .pointerInput(items, barWidthPx) {
+                .pointerInput(items, barWidthPx, isLtr) {
                     if (items.isEmpty()) return@pointerInput
                     val touchSlop = viewConfiguration.touchSlop
                     awaitEachGesture {
@@ -775,8 +776,12 @@ private fun UnifiedFloatingNavBar(
                         val slot = slotWidthPx()
                         if (slot <= 0f) return@awaitEachGesture
 
-                        fun indexAt(x: Float): Int =
-                            ((x - contentStartPx) / slot).toInt().coerceIn(0, items.lastIndex)
+                        fun indexAt(x: Float): Int {
+                            val logicalX = if (isLtr) x else barWidthPx - x
+                            return ((logicalX - contentStartPx) / slot)
+                                .toInt()
+                                .coerceIn(0, items.lastIndex)
+                        }
 
                         val startX = down.position.x.coerceIn(0f, barWidthPx)
                         var currentIndex = indexAt(startX)
@@ -784,6 +789,7 @@ private fun UnifiedFloatingNavBar(
                         var grabOffset = Float.NaN
                         var released = false
 
+                        down.consume()
                         pressedIndex = currentIndex
                         animateIndicatorTo(
                             targetLeftPx(currentIndex),
@@ -793,7 +799,6 @@ private fun UnifiedFloatingNavBar(
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (change.isConsumed) break
                                 if (!change.pressed) {
                                     val releaseX = change.position.x.coerceIn(0f, barWidthPx)
                                     val releaseIndex = indexAt(releaseX)
@@ -801,7 +806,9 @@ private fun UnifiedFloatingNavBar(
                                     pressedIndex = -1
                                     dragging = false
                                     released = true
+                                    scope.launch { panelOffsetAnim.animateTo(0f, panelResetSpring) }
                                     if (releaseIndex != latestSelectedIndex) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         latestOnSelect(items[releaseIndex].label)
                                     } else {
                                         animateIndicatorTo(
@@ -813,17 +820,19 @@ private fun UnifiedFloatingNavBar(
                                 }
                                 val x = change.position.x
                                 val deltaX = x - change.previousPosition.x
-                                if (!dragStarted && kotlin.math.abs(x - down.position.x) < touchSlop) {
+                                if (!dragStarted && abs(x - down.position.x) < touchSlop) {
                                     // Within touch slop: preview the slot under the finger.
                                     val hovered = indexAt(x.coerceIn(0f, barWidthPx))
                                     if (hovered != currentIndex) {
                                         currentIndex = hovered
                                         pressedIndex = hovered
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         animateIndicatorTo(
                                             targetLeftPx(hovered),
                                             targetRightPx(hovered)
                                         )
                                     }
+                                    change.consume()
                                     continue
                                 }
                                 if (!dragStarted) {
@@ -833,15 +842,30 @@ private fun UnifiedFloatingNavBar(
                                 }
                                 val slotNow = slotWidthPx()
                                 val chipWidth = slotNow + overhangPx * 2f
-                                val maxLeft = (barWidthPx - chipWidth).coerceAtLeast(0f)
-                                val chipLeft = (x - grabOffset).coerceIn(0f, maxLeft)
+                                val minLeft = (contentStartPx - overhangPx).coerceAtLeast(0f)
+                                val maxLeft = (barWidthPx - (contentInsetPx - overhangPx) - chipWidth)
+                                    .coerceAtLeast(minLeft)
+                                val rawChipLeft = x - grabOffset
+                                val chipLeft = rawChipLeft.coerceIn(minLeft, maxLeft)
                                 val chipEnd = chipLeft + chipWidth
+
+                                // Rubber-band the floating capsule horizontally when pushing past edges
+                                if ((rawChipLeft < minLeft && deltaX < 0f) ||
+                                    (rawChipLeft > maxLeft && deltaX > 0f)
+                                ) {
+                                    scope.launch { panelOffsetAnim.snapTo(panelOffsetAnim.value + deltaX) }
+                                } else if (panelOffsetAnim.value != 0f) {
+                                    val nextOffset = panelOffsetAnim.value + deltaX
+                                    val settled = if (nextOffset.sign != panelOffsetAnim.value.sign) 0f else nextOffset
+                                    scope.launch { panelOffsetAnim.snapTo(settled) }
+                                }
+
                                 val nextIndex = indexAt(x.coerceIn(0f, barWidthPx))
                                 val changedItem = nextIndex != currentIndex
                                 val trail = if (changedItem) {
                                     0f
                                 } else {
-                                    (kotlin.math.abs(deltaX) * 4f).coerceAtMost(60f)
+                                    (abs(deltaX) * 4f).coerceAtMost(60f)
                                 }
                                 val targetL = if (deltaX > 0f && chipEnd < barWidthPx) {
                                     chipLeft - trail
@@ -861,6 +885,7 @@ private fun UnifiedFloatingNavBar(
                                 if (changedItem) {
                                     currentIndex = nextIndex
                                     pressedIndex = nextIndex
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                                 change.consume()
                             }
@@ -868,6 +893,7 @@ private fun UnifiedFloatingNavBar(
                             if (!released) {
                                 pressedIndex = -1
                                 dragging = false
+                                scope.launch { panelOffsetAnim.animateTo(0f, panelResetSpring) }
                                 animateIndicatorTo(
                                     targetLeftPx(latestSelectedIndex),
                                     targetRightPx(latestSelectedIndex)
@@ -882,15 +908,15 @@ private fun UnifiedFloatingNavBar(
                 val selected = index == selectedIndex
                 val isPressed = pressedIndex == index
                 val contentAlpha by animateFloatAsState(
-                    targetValue = if (isPressed) 0.6f else 1f,
+                    targetValue = if (isPressed) 0.65f else 1f,
                     animationSpec = tween(150),
                     label = "navTabAlpha"
                 )
                 val tint by animateColorAsState(
-                    targetValue = if (selected) {
-                        colors.onSurface
+                    targetValue = if (isDark) {
+                        if (selected) Color.White else Color.White.copy(alpha = 0.88f)
                     } else {
-                        colors.onSurface.copy(alpha = if (isDark) 0.92f else 0.82f)
+                        if (selected) colors.onSurface else colors.onSurface.copy(alpha = 0.76f)
                     },
                     animationSpec = tween(150),
                     label = "navTint"
@@ -937,13 +963,13 @@ private fun UnifiedFloatingNavBar(
                             painter = painterResource(id = iconRes),
                             contentDescription = null,
                             tint = tint,
-                            modifier = Modifier.size(25.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                         Text(
                             text = label,
                             color = tint,
                             fontSize = 11.sp,
-                            lineHeight = 14.sp,
+                            lineHeight = 13.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
