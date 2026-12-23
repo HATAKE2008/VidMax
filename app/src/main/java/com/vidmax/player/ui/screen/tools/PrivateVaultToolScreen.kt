@@ -1,8 +1,12 @@
 package com.vidmax.player.ui.screen.tools
 
+import android.app.Activity
+import android.os.Build
+import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -67,6 +71,8 @@ import com.vidmax.player.tools.formatToolFileSize
 import com.vidmax.player.ui.player.PlayerActivity
 import com.vidmax.player.utils.StorageAccess
 import com.vidmax.player.viewmodel.LibraryViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import javax.crypto.SecretKey
 
@@ -105,6 +111,172 @@ fun PrivateVaultToolScreen(
     var pendingDeleteEntry by remember { mutableStateOf<VaultEntry?>(null) }
     var showChangePinDialog by remember { mutableStateOf(false) }
 
+    var pendingConsentHides by remember { mutableStateOf<List<PrivateVaultManager.StagedHide>>(emptyList()) }
+    var pendingImmediateHiddenCount by remember { mutableIntStateOf(0) }
+    var pendingFailureCount by remember { mutableIntStateOf(0) }
+    var pendingFailureMessage by remember { mutableStateOf<String?>(null) }
+    var accessPromptMessage by remember { mutableStateOf<String?>(null) }
+
+    fun showHideSummary(hiddenCount: Int, failures: List<PrivateVaultManager.HideOutcome.Failed>) {
+        when {
+            hiddenCount > 0 && failures.isEmpty() -> {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.tools_vault_hidden_toast, hiddenCount),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            hiddenCount > 0 && failures.isNotEmpty() -> {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.tools_vault_partial_hidden, hiddenCount, failures.size),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            failures.isNotEmpty() -> {
+                if (failures.any { it.needsFullAccess }) {
+                    accessPromptMessage = context.getString(R.string.tools_vault_need_access_msg)
+                } else {
+                    Toast.makeText(
+                        context,
+                        context.getString(
+                            R.string.tools_vault_hide_failed,
+                            failures.size,
+                            failures.first().message
+                        ),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    val deleteConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val pending = pendingConsentHides
+        val immediateCount = pendingImmediateHiddenCount
+        val failCount = pendingFailureCount
+        val failMessage = pendingFailureMessage
+        pendingConsentHides = emptyList()
+        pendingImmediateHiddenCount = 0
+        pendingFailureCount = 0
+        pendingFailureMessage = null
+
+        val key = vaultKey
+        scope.launch {
+            if (result.resultCode == Activity.RESULT_OK && key != null) {
+                val committed = PrivateVaultManager.commitStagedEntries(context, pending, key)
+                if (committed.isNotEmpty()) {
+                    viewModel.onFilesHiddenFromLibrary(committed.map { it.originalPath }.toSet())
+                }
+                entries = PrivateVaultManager.loadEntries(context, key)
+                val totalHidden = immediateCount + committed.size
+                val failedTotal = failCount + (pending.size - committed.size)
+                when {
+                    totalHidden > 0 && failedTotal == 0 -> {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.tools_vault_hidden_toast, totalHidden),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    totalHidden > 0 && failedTotal > 0 -> {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.tools_vault_partial_hidden, totalHidden, failedTotal),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    else -> {
+                        Toast.makeText(
+                            context,
+                            context.getString(
+                                R.string.tools_vault_hide_failed,
+                                failedTotal.coerceAtLeast(1),
+                                failMessage ?: "Could not remove original file"
+                            ),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } else {
+                PrivateVaultManager.rollbackStagedEntries(context, pending)
+                if (immediateCount > 0) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.tools_vault_hidden_toast, immediateCount),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.tools_vault_hide_cancelled),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            isBusy = false
+        }
+    }
+
+    suspend fun handleHideOutcomes(outcomes: List<PrivateVaultManager.HideOutcome>, key: SecretKey) {
+        val hiddenEntries = outcomes.filterIsInstance<PrivateVaultManager.HideOutcome.Hidden>().map { it.entry }
+        val needsConsent = outcomes.filterIsInstance<PrivateVaultManager.HideOutcome.NeedsDeleteConsent>().map { it.staged }
+        val failures = outcomes.filterIsInstance<PrivateVaultManager.HideOutcome.Failed>()
+
+        if (hiddenEntries.isNotEmpty()) {
+            viewModel.onFilesHiddenFromLibrary(hiddenEntries.map { it.originalPath }.toSet())
+            entries = PrivateVaultManager.loadEntries(context, key)
+        }
+
+        if (needsConsent.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            pendingConsentHides = needsConsent
+            pendingImmediateHiddenCount = hiddenEntries.size
+            pendingFailureCount = failures.size
+            pendingFailureMessage = failures.firstOrNull()?.message
+            val launchResult = runCatching {
+                val pendingIntent = MediaStore.createDeleteRequest(
+                    context.contentResolver,
+                    needsConsent.map { it.deleteUri }
+                )
+                deleteConsentLauncher.launch(
+                    IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                )
+            }
+            if (launchResult.isSuccess) {
+                return
+            } else {
+                pendingConsentHides = emptyList()
+                pendingImmediateHiddenCount = 0
+                pendingFailureCount = 0
+                pendingFailureMessage = null
+                PrivateVaultManager.rollbackStagedEntries(context, needsConsent)
+                isBusy = false
+                accessPromptMessage = context.getString(R.string.tools_vault_need_access_msg)
+                return
+            }
+        }
+
+        if (needsConsent.isNotEmpty()) {
+            PrivateVaultManager.rollbackStagedEntries(context, needsConsent)
+        }
+        isBusy = false
+        if (hiddenEntries.isEmpty() && needsConsent.isNotEmpty() && failures.isEmpty()) {
+            accessPromptMessage = context.getString(R.string.tools_vault_need_access_msg)
+        } else {
+            val allFailures = if (needsConsent.isNotEmpty() && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                failures + PrivateVaultManager.HideOutcome.Failed(
+                    "All Files Access is required to remove the original file.",
+                    needsFullAccess = true
+                )
+            } else {
+                failures
+            }
+            showHideSummary(hiddenEntries.size, allFailures)
+        }
+    }
+
     val anyFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
@@ -112,15 +284,8 @@ fun PrivateVaultToolScreen(
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         isBusy = true
         scope.launch {
-            var count = 0
-            uris.forEach { uri ->
-                if (PrivateVaultManager.hideUri(context, uri, key).isSuccess) count++
-            }
-            entries = PrivateVaultManager.loadEntries(context, key)
-            isBusy = false
-            if (count > 0) {
-                Toast.makeText(context, context.getString(R.string.tools_vault_hidden_toast, count), Toast.LENGTH_SHORT).show()
-            }
+            val outcomes = uris.map { uri -> PrivateVaultManager.hideUri(context, uri, key) }
+            handleHideOutcomes(outcomes, key)
         }
     }
 
@@ -133,6 +298,13 @@ fun PrivateVaultToolScreen(
         onDispose {
             VaultStreamProxy.stopInstance()
             vaultKey = null
+            val leftover = pendingConsentHides
+            if (leftover.isNotEmpty()) {
+                pendingConsentHides = emptyList()
+                CoroutineScope(Dispatchers.IO).launch {
+                    PrivateVaultManager.rollbackStagedEntries(context, leftover)
+                }
+            }
         }
     }
 
@@ -402,8 +574,7 @@ fun PrivateVaultToolScreen(
                                             entries = PrivateVaultManager.loadEntries(context, key)
                                             isBusy = false
                                             res.onSuccess {
-                                                viewModel.refreshVideos()
-                                                viewModel.refreshAudio()
+                                                viewModel.reloadLibrarySilently()
                                                 Toast.makeText(context, context.getString(R.string.tools_vault_restored_toast), Toast.LENGTH_SHORT).show()
                                             }.onFailure { err ->
                                                 Toast.makeText(context, err.message ?: "Restore failed", Toast.LENGTH_SHORT).show()
@@ -450,16 +621,10 @@ fun PrivateVaultToolScreen(
                 showVideoPicker = false
                 isBusy = true
                 scope.launch {
-                    var count = 0
-                    picked.forEach { v ->
-                        if (PrivateVaultManager.hideFile(context, v.path, key).isSuccess) count++
+                    val outcomes = picked.map { v ->
+                        PrivateVaultManager.hideFile(context, v.path, key, knownVideoId = v.id)
                     }
-                    entries = PrivateVaultManager.loadEntries(context, key)
-                    isBusy = false
-                    if (count > 0) {
-                        viewModel.refreshVideos()
-                        Toast.makeText(context, context.getString(R.string.tools_vault_hidden_toast, count), Toast.LENGTH_SHORT).show()
-                    }
+                    handleHideOutcomes(outcomes, key)
                 }
             }
         )
@@ -555,6 +720,27 @@ fun PrivateVaultToolScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showChangePinDialog = false }) {
+                    Text(stringResource(R.string.tools_cancel))
+                }
+            }
+        )
+    }
+
+    accessPromptMessage?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { accessPromptMessage = null },
+            title = { Text(stringResource(R.string.tools_vault_need_access_title)) },
+            text = { Text(msg) },
+            confirmButton = {
+                Button(onClick = {
+                    accessPromptMessage = null
+                    StorageAccess.openAllFilesAccessSettings(context)
+                }) {
+                    Text(stringResource(R.string.tools_vault_grant_access))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { accessPromptMessage = null }) {
                     Text(stringResource(R.string.tools_cancel))
                 }
             }

@@ -3,8 +3,11 @@ package com.vidmax.player.data.repository
 import android.content.ContentResolver
 import android.database.Cursor
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import com.vidmax.player.data.model.AudioItem
+import java.io.File
 
 class AudioRepository(private val contentResolver: ContentResolver) {
 
@@ -29,6 +32,13 @@ class AudioRepository(private val contentResolver: ContentResolver) {
     // selection প্যারামিটারটা অ্যাড করে দিয়েছি
     val cursor: Cursor? = runCatching { contentResolver.query(uri, projection, selection, null, sortOrder) }.getOrNull()
 
+    val canVerifyOnDisk: Boolean =
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+          Environment.isExternalStorageLegacy()
+        } else {
+          true
+        }
+
     cursor?.use {
       val idColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
       val titleColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
@@ -41,6 +51,8 @@ class AudioRepository(private val contentResolver: ContentResolver) {
       while (it.moveToNext()) {
         val path = it.getString(pathColumn) ?: ""
         val duration = it.getLong(durationColumn)
+        if (path.isEmpty() || path.contains("/.VidMaxVault/", ignoreCase = true)) continue
+        if (canVerifyOnDisk && !runCatching { File(path).exists() }.getOrDefault(true)) continue
 
         // 🔥 দ্বিতীয় কড়া ফিল্টার: ফোল্ডারের নামে WhatsApp বা Voice Note থাকলে সোজা ইগনোর!
         val isVoiceNote =

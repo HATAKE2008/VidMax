@@ -2,9 +2,12 @@ package com.vidmax.player.data.repository
 
 import android.content.ContentResolver
 import android.database.Cursor
+import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import com.vidmax.player.data.model.FolderItem
 import com.vidmax.player.data.model.VideoItem
+import java.io.File
 
 class VideoRepository(private val contentResolver: ContentResolver) {
 
@@ -32,6 +35,12 @@ null,
 sortOrder
 )
 }.getOrNull()
+val canVerifyOnDisk: Boolean =
+    if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+      Environment.isExternalStorageLegacy()
+    } else {
+      true
+    }
 cursor?.use { c: Cursor ->
 val idCol: Int = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
 val titleCol: Int = c.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
@@ -54,7 +63,9 @@ val dateAdded: Long = c.getLong(dateCol)
 val folderName: String = c.getString(bucketCol) ?: "Unknown"
 val folderPath: String =
 if (path.contains("/")) path.substringBeforeLast("/") else ""
-if (path.isNotEmpty() && duration > 0) {
+val isVaultFile: Boolean = path.contains("/.VidMaxVault/", ignoreCase = true)
+val existsOnDisk: Boolean = !canVerifyOnDisk || runCatching { File(path).exists() }.getOrDefault(true)
+if (path.isNotEmpty() && duration > 0 && !isVaultFile && existsOnDisk) {
 videos.add(
 VideoItem(
 id = id,
