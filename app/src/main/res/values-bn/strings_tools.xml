@@ -104,6 +104,11 @@
     <string name="tools_vault_delete_title">স্থায়ীভাবে ডিলিট করবেন?</string>
     <string name="tools_vault_empty_title">ভল্ট খালি</string>
     <string name="tools_vault_empty_desc">হাইড করা ফাইল গ্যালারি ও অন্য অ্যাপ থেকে লুকিয়ে থাকবে এবং ডিস্কে আনএনক্রিপ্টেড কপি না রেখেই VidMax-এ প্লে হবে।</string>
+    <string name="tools_vault_need_access_title">All Files Access প্রয়োজন</string>
+    <string name="tools_vault_need_access_msg">মূল ফাইলটি স্টোরেজ থেকে পুরোপুরি সরিয়ে হাইড করতে ও আবার আগের ফোল্ডারে রিস্টোর করতে VidMax-কে All Files Access অনুমতি দিন।</string>
+    <string name="tools_vault_hide_failed">%1$dটি ফাইল হাইড করা যায়নি: %2$s</string>
+    <string name="tools_vault_hide_cancelled">হাইড বাতিল করা হয়েছে — মূল ফাইল নিরাপদ আছে।</string>
+    <string name="tools_vault_partial_hidden">%1$dটি ফাইল হাইড হয়েছে; %2$dটি ব্যর্থ হয়েছে।</string>
 
     <!-- Duplicate & Large Cleaner -->
     <string name="tools_cleaner_title">ডুপ্লিকেট ও বড় ফাইল ক্লিনার</string>

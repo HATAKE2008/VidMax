@@ -1904,6 +1904,72 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  /**
+   * Immediately hides [paths] from in-memory video/audio/folder/recent states
+   * and then reloads the library silently so UI converges with MediaStore.
+   */
+  fun onFilesHiddenFromLibrary(paths: Set<String>) {
+    if (paths.isEmpty()) return
+    viewModelScope.launch(Dispatchers.IO) {
+      RecentPlayStore.removePaths(prefs, paths)
+      _recentHistory.value = RecentPlayStore.read(prefs)
+      withContext(Dispatchers.Main) {
+        _allVideos.value = _allVideos.value.filterNot { paths.contains(it.path) }
+        _folders.value = repository.getFolders(_allVideos.value)
+        applyFilter()
+        val openPath = _currentFolderPath.value
+        if (openPath.isNotEmpty()) {
+          if (_folders.value.any { it.path == openPath }) applyFolderFilter(openPath)
+          else _currentFolderPath.value = ""
+        }
+        if (paths.contains(_recentVideoPath.value)) {
+          _recentVideoTitle.value = ""
+          _recentVideoPath.value = ""
+          try {
+            prefs.edit().remove("recent_video_title").remove("recent_video_path").apply()
+          } catch (e: Exception) {}
+        }
+        refreshRecentVideos()
+
+        _allAudio.value = _allAudio.value.filterNot { paths.contains(it.path) }
+        applyAudioFilter()
+        if (paths.contains(_recentlyPlayedPath.value)) {
+          stopAudioCompletely()
+          _recentlyPlayedTitle.value = ""
+          _recentlyPlayedPath.value = ""
+          try {
+            prefs.edit().remove("recent_music_title").remove("recent_music_path").apply()
+          } catch (e: Exception) {}
+        }
+      }
+      reloadLibrarySilently()
+    }
+  }
+
+  /**
+   * Re-queries videos and audio without going through [_isRefreshing] throttling,
+   * so vault hide/unhide always converges immediately with MediaStore truth.
+   */
+  fun reloadLibrarySilently() {
+    viewModelScope.launch {
+      try {
+        val videos: List<VideoItem> = withContext(Dispatchers.IO) { repository.getAllVideos() }
+        _allVideos.value = videos
+        _folders.value = withContext(Dispatchers.Default) { repository.getFolders(videos) }
+        applyFilter()
+        pruneStaleRecentVideo(videos)
+        refreshRecentVideos()
+        val openPath = _currentFolderPath.value
+        if (openPath.isNotEmpty()) {
+          if (_folders.value.any { it.path == openPath }) applyFolderFilter(openPath)
+          else _currentFolderPath.value = ""
+        }
+      } catch (_: Exception) {
+      }
+      loadAudio()
+    }
+  }
+
   fun refreshAudio() {
     loadAudio()
   }

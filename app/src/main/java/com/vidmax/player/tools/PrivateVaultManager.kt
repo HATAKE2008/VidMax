@@ -1,21 +1,30 @@
 package com.vidmax.player.tools
 
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Base64
+import com.vidmax.player.utils.StorageAccess
 import fi.iki.elonen.NanoHTTPD
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -33,10 +42,14 @@ import javax.crypto.spec.SecretKeySpec
  *
  * - PIN verification and vault key derivation use PBKDF2WithHmacSHA256 (100k iterations)
  *   with separate random salts.
- * - Hiding a file moves it into `.VidMaxVault/` (with `.nomedia`), encrypts its first
- *   4 KB header with AES-256-GCM into `<id>.hdr`, overwrites those header bytes with
- *   random bytes in `<id>.vmx`, and removes the original path from MediaStore.
- *   Even multi-GB videos hide/unhide instantaneously while staying unplayable outside VidMax.
+ * - The encrypted index (`vault_index.enc`) and encrypted headers (`<id>.hdr`) live in
+ *   app-internal storage so toggling All Files Access never orphans hidden items.
+ * - Payload files (`<id>.vmx`) are stored in `.VidMaxVault/` (with `.nomedia`) when
+ *   All Files Access is available for instant same-volume moves, or in internal vault
+ *   storage otherwise.
+ * - Originals are verified removed before committing to the vault index. On Android 11+
+ *   without All Files Access, files are staged and deletion consent is requested via
+ *   `MediaStore.createDeleteRequest` before committing (or rolled back on cancel).
  * - Hidden videos/audio play directly inside PlayerActivity through [VaultStreamProxy],
  *   a token-protected localhost HTTP range proxy that reconstructs the header in memory.
  */
@@ -52,6 +65,23 @@ data class VaultEntry(
 
 object PrivateVaultManager {
 
+    data class StagedHide(
+        val entry: VaultEntry,
+        val deleteUri: Uri,
+        val originalPath: String?
+    )
+
+    sealed class HideOutcome {
+        data class Hidden(val entry: VaultEntry) : HideOutcome()
+        data class NeedsDeleteConsent(val staged: StagedHide) : HideOutcome()
+        data class Failed(val message: String, val needsFullAccess: Boolean = false) : HideOutcome()
+    }
+
+    private data class ResolvedUriInfo(
+        val filePath: String?,
+        val deletableMediaUri: Uri?
+    )
+
     private const val PREFS_NAME = "vidmax_vault_prefs"
     private const val KEY_PIN_HASH = "pin_hash"
     private const val KEY_AUTH_SALT = "auth_salt"
@@ -61,6 +91,8 @@ object PrivateVaultManager {
     private const val GCM_IV_LEN = 12
     private const val GCM_TAG_BITS = 128
     private const val INDEX_FILE = "vault_index.enc"
+
+    private val indexLock = Any()
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -72,21 +104,56 @@ object PrivateVaultManager {
             !p.getString(KEY_ENC_SALT, null).isNullOrBlank()
     }
 
-    fun getVaultDir(context: Context): File {
-        val extRoot = Environment.getExternalStorageDirectory()
-        val extVault = File(extRoot, ".VidMaxVault")
-        val target = if (runCatching {
-                if (!extVault.exists()) extVault.mkdirs()
-                extVault.exists() && extVault.canWrite()
-            }.getOrDefault(false)
-        ) {
-            extVault
-        } else {
-            File(context.applicationContext.filesDir, "vault").also { if (!it.exists()) it.mkdirs() }
-        }
-        val nomedia = File(target, ".nomedia")
+    private fun getInternalVaultDir(context: Context): File {
+        val dir = File(context.applicationContext.filesDir, "vault")
+        if (!dir.exists()) dir.mkdirs()
+        val nomedia = File(dir, ".nomedia")
         if (!nomedia.exists()) runCatching { nomedia.createNewFile() }
-        return target
+        return dir
+    }
+
+    private fun getExternalVaultDir(): File =
+        File(Environment.getExternalStorageDirectory(), ".VidMaxVault")
+
+    private fun getWritableExternalVaultDir(context: Context): File? {
+        if (!StorageAccess.hasFullStorageAccess(context)) return null
+        val extVault = getExternalVaultDir()
+        val ok = runCatching {
+            if (!extVault.exists()) extVault.mkdirs()
+            extVault.exists() && extVault.canWrite()
+        }.getOrDefault(false)
+        if (!ok) return null
+        val nomedia = File(extVault, ".nomedia")
+        if (!nomedia.exists()) runCatching { nomedia.createNewFile() }
+        return extVault
+    }
+
+    fun findVmxFile(context: Context, id: String): File? {
+        val internal = File(getInternalVaultDir(context), "$id.vmx")
+        if (internal.exists()) return internal
+        val external = File(getExternalVaultDir(), "$id.vmx")
+        return if (external.exists()) external else null
+    }
+
+    fun findHdrFile(context: Context, id: String): File? {
+        val internal = File(getInternalVaultDir(context), "$id.hdr")
+        if (internal.exists()) return internal
+        val external = File(getExternalVaultDir(), "$id.hdr")
+        return if (external.exists()) external else null
+    }
+
+    private fun deleteVaultArtifacts(context: Context, id: String) {
+        val internal = getInternalVaultDir(context)
+        val external = getExternalVaultDir()
+        runCatching { File(internal, "$id.vmx").delete() }
+        runCatching { File(internal, "$id.hdr").delete() }
+        runCatching { File(external, "$id.vmx").delete() }
+        runCatching { File(external, "$id.hdr").delete() }
+    }
+
+    private fun deleteHdrArtifacts(context: Context, id: String) {
+        runCatching { File(getInternalVaultDir(context), "$id.hdr").delete() }
+        runCatching { File(getExternalVaultDir(), "$id.hdr").delete() }
     }
 
     suspend fun setupPin(context: Context, pin: String): SecretKey = withContext(Dispatchers.IO) {
@@ -101,7 +168,9 @@ object PrivateVaultManager {
             .putString(KEY_AUTH_SALT, Base64.encodeToString(authSalt, Base64.NO_WRAP))
             .putString(KEY_ENC_SALT, Base64.encodeToString(encSalt, Base64.NO_WRAP))
             .apply()
-        saveEntries(context, emptyList(), key)
+        synchronized(indexLock) {
+            saveEntriesLocked(context, emptyList(), key)
+        }
         key
     }
 
@@ -123,66 +192,107 @@ object PrivateVaultManager {
         withContext(Dispatchers.IO) {
             if (newPin.length !in 4..6 || !newPin.all { it.isDigit() }) return@withContext null
             val oldKey = verifyPin(context, oldPin) ?: return@withContext null
-            val entries = loadEntries(context, oldKey)
+            synchronized(indexLock) {
+                val entries = loadEntriesLocked(context, oldKey)
 
-            val rng = SecureRandom()
-            val newAuthSalt = ByteArray(16).also { rng.nextBytes(it) }
-            val newEncSalt = ByteArray(16).also { rng.nextBytes(it) }
-            val newHash = deriveKeyBytes(newPin, newAuthSalt)
-            val newKey = SecretKeySpec(deriveKeyBytes(newPin, newEncSalt), "AES")
+                val rng = SecureRandom()
+                val newAuthSalt = ByteArray(16).also { rng.nextBytes(it) }
+                val newEncSalt = ByteArray(16).also { rng.nextBytes(it) }
+                val newHash = deriveKeyBytes(newPin, newAuthSalt)
+                val newKey = SecretKeySpec(deriveKeyBytes(newPin, newEncSalt), "AES")
 
-            val vaultDir = getVaultDir(context)
-            // Re-encrypt every header file with the new key before committing new prefs.
-            val updated = mutableListOf<Pair<File, ByteArray>>()
-            for (entry in entries) {
-                val hdrFile = File(vaultDir, "${entry.id}.hdr")
-                if (hdrFile.exists()) {
-                    val plainHdr = decryptBytes(hdrFile.readBytes(), oldKey)
-                    updated.add(hdrFile to encryptBytes(plainHdr, newKey))
+                val internalDir = getInternalVaultDir(context)
+                // Re-encrypt every header file into internal vault dir before committing prefs.
+                val updated = mutableListOf<Triple<File, File, ByteArray>>()
+                for (entry in entries) {
+                    val existingHdr = findHdrFile(context, entry.id) ?: continue
+                    val plainHdr = decryptBytes(existingHdr.readBytes(), oldKey)
+                    val targetHdr = File(internalDir, "${entry.id}.hdr")
+                    updated.add(Triple(existingHdr, targetHdr, encryptBytes(plainHdr, newKey)))
                 }
+                for ((existingHdr, targetHdr, newCipher) in updated) {
+                    targetHdr.writeBytes(newCipher)
+                    if (existingHdr.absolutePath != targetHdr.absolutePath) {
+                        runCatching { existingHdr.delete() }
+                    }
+                }
+                saveEntriesLocked(context, entries, newKey)
+                prefs(context).edit()
+                    .putString(KEY_PIN_HASH, Base64.encodeToString(newHash, Base64.NO_WRAP))
+                    .putString(KEY_AUTH_SALT, Base64.encodeToString(newAuthSalt, Base64.NO_WRAP))
+                    .putString(KEY_ENC_SALT, Base64.encodeToString(newEncSalt, Base64.NO_WRAP))
+                    .apply()
+                newKey
             }
-            for ((hdrFile, newCipher) in updated) {
-                hdrFile.writeBytes(newCipher)
-            }
-            saveEntries(context, entries, newKey)
-            prefs(context).edit()
-                .putString(KEY_PIN_HASH, Base64.encodeToString(newHash, Base64.NO_WRAP))
-                .putString(KEY_AUTH_SALT, Base64.encodeToString(newAuthSalt, Base64.NO_WRAP))
-                .putString(KEY_ENC_SALT, Base64.encodeToString(newEncSalt, Base64.NO_WRAP))
-                .apply()
-            newKey
         }
 
     suspend fun loadEntries(context: Context, key: SecretKey): List<VaultEntry> =
         withContext(Dispatchers.IO) {
-            val indexFile = File(getVaultDir(context), INDEX_FILE)
-            if (!indexFile.exists()) return@withContext emptyList()
-            runCatching {
-                val json = String(decryptBytes(indexFile.readBytes(), key), Charsets.UTF_8)
-                val arr = JSONArray(json)
-                val list = mutableListOf<VaultEntry>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    val id = o.getString("id")
-                    val vmx = File(getVaultDir(context), "$id.vmx")
-                    if (!vmx.exists()) continue
-                    list.add(
-                        VaultEntry(
-                            id = id,
-                            originalPath = o.getString("originalPath"),
-                            originalName = o.getString("originalName"),
-                            mimeType = o.optString("mimeType", "application/octet-stream"),
-                            sizeBytes = o.optLong("sizeBytes", vmx.length()),
-                            hiddenAtMs = o.optLong("hiddenAtMs", 0L),
-                            headerSize = o.optInt("headerSize", 0)
-                        )
-                    )
-                }
-                list.sortedByDescending { it.hiddenAtMs }
-            }.getOrDefault(emptyList())
+            synchronized(indexLock) {
+                loadEntriesLocked(context, key)
+            }
         }
 
-    private fun saveEntries(context: Context, entries: List<VaultEntry>, key: SecretKey) {
+    private fun parseIndexFile(context: Context, indexFile: File, key: SecretKey): List<VaultEntry> {
+        val json = String(decryptBytes(indexFile.readBytes(), key), Charsets.UTF_8)
+        val arr = JSONArray(json)
+        val list = mutableListOf<VaultEntry>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val id = o.getString("id")
+            val vmx = findVmxFile(context, id) ?: continue
+            list.add(
+                VaultEntry(
+                    id = id,
+                    originalPath = o.getString("originalPath"),
+                    originalName = o.getString("originalName"),
+                    mimeType = o.optString("mimeType", "application/octet-stream"),
+                    sizeBytes = o.optLong("sizeBytes", vmx.length()),
+                    hiddenAtMs = o.optLong("hiddenAtMs", 0L),
+                    headerSize = o.optInt("headerSize", 0)
+                )
+            )
+        }
+        return list
+    }
+
+    private fun loadEntriesLocked(context: Context, key: SecretKey): List<VaultEntry> {
+        val internalIndex = File(getInternalVaultDir(context), INDEX_FILE)
+        val mergedById = LinkedHashMap<String, VaultEntry>()
+
+        if (internalIndex.exists()) {
+            runCatching { parseIndexFile(context, internalIndex, key) }
+                .getOrDefault(emptyList())
+                .forEach { mergedById[it.id] = it }
+        }
+
+        // Migrate any legacy index stored in external .VidMaxVault/ into internal storage.
+        val legacyExtIndex = File(getExternalVaultDir(), INDEX_FILE)
+        val legacyReadable = runCatching { legacyExtIndex.exists() && legacyExtIndex.canRead() }
+            .getOrDefault(false)
+        if (legacyReadable) {
+            val legacyEntries = runCatching { parseIndexFile(context, legacyExtIndex, key) }
+            legacyEntries.onSuccess { list ->
+                var changed = false
+                for (entry in list) {
+                    if (!mergedById.containsKey(entry.id) && findVmxFile(context, entry.id) != null) {
+                        mergedById[entry.id] = entry
+                        changed = true
+                    }
+                }
+                if (changed || !internalIndex.exists()) {
+                    saveEntriesLocked(context, mergedById.values.toList(), key)
+                }
+                runCatching { legacyExtIndex.delete() }
+            }
+        }
+
+        return mergedById.values
+            .filter { findVmxFile(context, it.id) != null }
+            .sortedByDescending { it.hiddenAtMs }
+    }
+
+    private fun saveEntriesLocked(context: Context, entries: List<VaultEntry>, key: SecretKey) {
         val arr = JSONArray()
         entries.forEach { e ->
             arr.put(
@@ -198,7 +308,7 @@ object PrivateVaultManager {
             )
         }
         val encrypted = encryptBytes(arr.toString().toByteArray(Charsets.UTF_8), key)
-        val indexFile = File(getVaultDir(context), INDEX_FILE)
+        val indexFile = File(getInternalVaultDir(context), INDEX_FILE)
         val temp = File(indexFile.parentFile, "$INDEX_FILE.tmp")
         temp.writeBytes(encrypted)
         if (!temp.renameTo(indexFile)) {
@@ -207,60 +317,214 @@ object PrivateVaultManager {
         }
     }
 
-    suspend fun hideFile(context: Context, filePath: String, key: SecretKey): Result<VaultEntry> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val src = File(filePath)
-                require(src.exists() && src.isFile) { "File not found" }
-                val vaultDir = getVaultDir(context)
-                val id = UUID.randomUUID().toString()
-                val dst = File(vaultDir, "$id.vmx")
-                val originalSize = src.length()
-                val originalName = src.name
-                val mime = guessMimeType(originalName)
+    private fun addEntriesLocked(context: Context, newEntries: List<VaultEntry>, key: SecretKey) {
+        if (newEntries.isEmpty()) return
+        val newIds = newEntries.map { it.id }.toSet()
+        val current = loadEntriesLocked(context, key).filterNot { it.id in newIds }
+        saveEntriesLocked(context, newEntries + current, key)
+    }
 
-                if (!src.renameTo(dst)) {
+    private fun encryptHeaderInPlace(
+        context: Context,
+        id: String,
+        dst: File,
+        key: SecretKey
+    ): Int {
+        val headerSize = minOf(HEADER_ENCRYPT_BYTES.toLong(), dst.length()).toInt()
+        if (headerSize <= 0) return 0
+
+        val hdr = File(getInternalVaultDir(context), "$id.hdr")
+        val headerBytes = ByteArray(headerSize)
+        RandomAccessFile(dst, "r").use { raf ->
+            raf.seek(0L)
+            raf.readFully(headerBytes)
+        }
+        hdr.writeBytes(encryptBytes(headerBytes, key))
+        require(hdr.exists() && hdr.length() > GCM_IV_LEN) { "Failed to write encrypted header" }
+
+        val noise = ByteArray(headerSize).also { SecureRandom().nextBytes(it) }
+        try {
+            RandomAccessFile(dst, "rw").use { raf ->
+                raf.seek(0L)
+                raf.write(noise)
+            }
+        } catch (e: Exception) {
+            runCatching {
+                RandomAccessFile(dst, "rw").use { raf ->
+                    raf.seek(0L)
+                    raf.write(headerBytes)
+                }
+            }
+            runCatching { hdr.delete() }
+            throw e
+        }
+        return headerSize
+    }
+
+    private fun restoreMovedFileOnFailure(dst: File, src: File) {
+        runCatching {
+            if (!dst.exists()) return
+            if (!dst.renameTo(src)) {
+                FileInputStream(dst).use { input ->
+                    FileOutputStream(src).use { output -> input.copyTo(output, 64 * 1024) }
+                }
+                if (src.exists() && src.length() == dst.length()) {
+                    dst.delete()
+                }
+            }
+        }
+    }
+
+    suspend fun hideFile(
+        context: Context,
+        filePath: String,
+        key: SecretKey,
+        knownVideoId: Long = -1L
+    ): HideOutcome = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val src = File(filePath)
+        if (!runCatching { src.exists() && src.isFile }.getOrDefault(false)) {
+            return@withContext HideOutcome.Failed("File not found")
+        }
+
+        val id = UUID.randomUUID().toString()
+        val originalSize = src.length()
+        val originalName = src.name
+        val mime = guessMimeType(originalName)
+        val hasFullAccess = StorageAccess.hasFullStorageAccess(appContext)
+
+        if (hasFullAccess) {
+            val targetDir = getWritableExternalVaultDir(appContext) ?: getInternalVaultDir(appContext)
+            val dst = File(targetDir, "$id.vmx")
+            val movedAtomically = runCatching { src.renameTo(dst) && dst.exists() && !src.exists() }
+                .getOrDefault(false)
+
+            if (!movedAtomically) {
+                val copied = runCatching {
                     FileInputStream(src).use { input ->
                         FileOutputStream(dst).use { output -> input.copyTo(output, 64 * 1024) }
                     }
-                    require(dst.length() == originalSize) { "Failed to move file into vault" }
-                    src.delete()
+                    dst.exists() && (originalSize <= 0L || dst.length() == originalSize)
+                }.getOrDefault(false)
+                if (!copied) {
+                    runCatching { dst.delete() }
+                    return@withContext HideOutcome.Failed("Failed to move file into vault")
                 }
 
-                val headerSize = minOf(HEADER_ENCRYPT_BYTES.toLong(), dst.length()).toInt()
-                if (headerSize > 0) {
-                    val headerBytes = ByteArray(headerSize)
-                    val noise = ByteArray(headerSize).also { SecureRandom().nextBytes(it) }
-                    RandomAccessFile(dst, "rw").use { raf ->
-                        raf.seek(0L)
-                        raf.readFully(headerBytes)
-                        File(vaultDir, "$id.hdr").writeBytes(encryptBytes(headerBytes, key))
-                        raf.seek(0L)
-                        raf.write(noise)
+                runCatching { src.delete() }
+                if (src.exists()) {
+                    val mediaUri = findDeletableMediaStoreUri(appContext, filePath, knownVideoId)
+                    if (mediaUri != null) {
+                        runCatching { appContext.contentResolver.delete(mediaUri, null, null) }
                     }
                 }
+                if (src.exists()) {
+                    runCatching { dst.delete() }
+                    return@withContext HideOutcome.Failed("Could not remove original file from storage.")
+                }
+            }
 
-                removeFromMediaStore(context, filePath)
-                val entry = VaultEntry(
-                    id = id,
-                    originalPath = filePath,
-                    originalName = originalName,
-                    mimeType = mime,
-                    sizeBytes = originalSize,
-                    hiddenAtMs = System.currentTimeMillis(),
-                    headerSize = headerSize
+            val headerSize = try {
+                encryptHeaderInPlace(appContext, id, dst, key)
+            } catch (e: Exception) {
+                deleteHdrArtifacts(appContext, id)
+                restoreMovedFileOnFailure(dst, src)
+                return@withContext HideOutcome.Failed(e.message ?: "Failed to encrypt file header")
+            }
+
+            val entry = VaultEntry(
+                id = id,
+                originalPath = filePath,
+                originalName = originalName,
+                mimeType = mime,
+                sizeBytes = originalSize,
+                hiddenAtMs = System.currentTimeMillis(),
+                headerSize = headerSize
+            )
+            synchronized(indexLock) {
+                addEntriesLocked(appContext, listOf(entry), key)
+            }
+            purgeMediaStoreAndScan(appContext, filePath)
+            return@withContext HideOutcome.Hidden(entry)
+        }
+
+        // Without All Files Access: stage encrypted copy internally, then delete original.
+        val dst = File(getInternalVaultDir(appContext), "$id.vmx")
+        val headerSize = try {
+            FileInputStream(src).use { input ->
+                FileOutputStream(dst).use { output -> input.copyTo(output, 64 * 1024) }
+            }
+            require(dst.exists() && (originalSize <= 0L || dst.length() == originalSize)) {
+                "Failed to copy file into vault"
+            }
+            encryptHeaderInPlace(appContext, id, dst, key)
+        } catch (e: Exception) {
+            deleteVaultArtifacts(appContext, id)
+            return@withContext HideOutcome.Failed(e.message ?: "Failed to prepare vault file")
+        }
+
+        val entry = VaultEntry(
+            id = id,
+            originalPath = filePath,
+            originalName = originalName,
+            mimeType = mime,
+            sizeBytes = originalSize,
+            hiddenAtMs = System.currentTimeMillis(),
+            headerSize = headerSize
+        )
+
+        runCatching { src.delete() }
+        if (!src.exists()) {
+            synchronized(indexLock) {
+                addEntriesLocked(appContext, listOf(entry), key)
+            }
+            purgeMediaStoreAndScan(appContext, filePath)
+            return@withContext HideOutcome.Hidden(entry)
+        }
+
+        val mediaUri = findDeletableMediaStoreUri(appContext, filePath, knownVideoId)
+        if (mediaUri != null) {
+            runCatching { appContext.contentResolver.delete(mediaUri, null, null) }
+            if (!src.exists()) {
+                synchronized(indexLock) {
+                    addEntriesLocked(appContext, listOf(entry), key)
+                }
+                purgeMediaStoreAndScan(appContext, filePath)
+                return@withContext HideOutcome.Hidden(entry)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                return@withContext HideOutcome.NeedsDeleteConsent(
+                    StagedHide(
+                        entry = entry,
+                        deleteUri = mediaUri,
+                        originalPath = filePath
+                    )
                 )
-                val current = loadEntries(context, key)
-                saveEntries(context, listOf(entry) + current, key)
-                entry
             }
         }
 
-    suspend fun hideUri(context: Context, uri: Uri, key: SecretKey): Result<VaultEntry> =
+        deleteVaultArtifacts(appContext, id)
+        HideOutcome.Failed(
+            "All Files Access is required to remove the original file.",
+            needsFullAccess = true
+        )
+    }
+
+    suspend fun hideUri(context: Context, uri: Uri, key: SecretKey): HideOutcome =
         withContext(Dispatchers.IO) {
+            val appContext = context.applicationContext
+            val uriInfo = resolveUriInfo(appContext, uri)
+            val resolvedPath = uriInfo.filePath?.takeIf { it.isNotBlank() }
+
+            if (resolvedPath != null &&
+                StorageAccess.hasFullStorageAccess(appContext) &&
+                runCatching { File(resolvedPath).let { it.exists() && it.isFile } }.getOrDefault(false)
+            ) {
+                return@withContext hideFile(appContext, resolvedPath, key)
+            }
+
+            var displayName = resolvedPath?.let { File(it).name } ?: "hidden_file_${System.currentTimeMillis()}"
             runCatching {
-                val appContext = context.applicationContext
-                var displayName = "hidden_file_${System.currentTimeMillis()}"
                 appContext.contentResolver.query(
                     uri,
                     arrayOf(OpenableColumns.DISPLAY_NAME),
@@ -270,118 +534,543 @@ object PrivateVaultManager {
                 )?.use { c ->
                     if (c.moveToFirst()) {
                         val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (idx >= 0 && !c.isNull(idx)) displayName = sanitizeFileName(c.getString(idx))
+                        if (idx >= 0 && !c.isNull(idx)) {
+                            displayName = sanitizeFileName(c.getString(idx))
+                        }
                     }
                 }
-                val mime = appContext.contentResolver.getType(uri) ?: guessMimeType(displayName)
-                val vaultDir = getVaultDir(appContext)
-                val id = UUID.randomUUID().toString()
-                val dst = File(vaultDir, "$id.vmx")
+            }
+            val mime = appContext.contentResolver.getType(uri) ?: guessMimeType(displayName)
+            val id = UUID.randomUUID().toString()
+            val dst = File(getInternalVaultDir(appContext), "$id.vmx")
+
+            val headerSize = try {
                 appContext.contentResolver.openInputStream(uri)?.use { input ->
                     FileOutputStream(dst).use { output -> input.copyTo(output, 64 * 1024) }
                 } ?: error("Cannot open selected file")
+                require(dst.exists()) { "Failed to copy selected file" }
+                encryptHeaderInPlace(appContext, id, dst, key)
+            } catch (e: Exception) {
+                deleteVaultArtifacts(appContext, id)
+                return@withContext HideOutcome.Failed(e.message ?: "Failed to read selected file")
+            }
 
-                val headerSize = minOf(HEADER_ENCRYPT_BYTES.toLong(), dst.length()).toInt()
-                if (headerSize > 0) {
-                    val headerBytes = ByteArray(headerSize)
-                    val noise = ByteArray(headerSize).also { SecureRandom().nextBytes(it) }
-                    RandomAccessFile(dst, "rw").use { raf ->
-                        raf.seek(0L)
-                        raf.readFully(headerBytes)
-                        File(vaultDir, "$id.hdr").writeBytes(encryptBytes(headerBytes, key))
-                        raf.seek(0L)
-                        raf.write(noise)
+            val restorePath = resolvedPath ?: File(getVidMaxDownloadDir(appContext), displayName).absolutePath
+            val entry = VaultEntry(
+                id = id,
+                originalPath = restorePath,
+                originalName = displayName,
+                mimeType = mime,
+                sizeBytes = dst.length(),
+                hiddenAtMs = System.currentTimeMillis(),
+                headerSize = headerSize
+            )
+
+            var removed = false
+            if (resolvedPath != null) {
+                val srcFile = File(resolvedPath)
+                if (runCatching { srcFile.exists() && srcFile.delete() }.getOrDefault(false) && !srcFile.exists()) {
+                    removed = true
+                }
+            }
+
+            if (!removed && DocumentsContract.isDocumentUri(appContext, uri)) {
+                val deleted = runCatching {
+                    DocumentsContract.deleteDocument(appContext.contentResolver, uri)
+                }.getOrDefault(false)
+                if (deleted && (resolvedPath == null || !File(resolvedPath).exists())) {
+                    removed = true
+                }
+            }
+
+            if (!removed) {
+                val mediaUri = uriInfo.deletableMediaUri
+                    ?: resolvedPath?.let { findDeletableMediaStoreUri(appContext, it, -1L) }
+                if (mediaUri != null) {
+                    val rows = runCatching {
+                        appContext.contentResolver.delete(mediaUri, null, null)
+                    }.getOrDefault(0)
+                    val gone = resolvedPath?.let { !File(it).exists() } ?: (rows > 0)
+                    if (gone) {
+                        removed = true
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        return@withContext HideOutcome.NeedsDeleteConsent(
+                            StagedHide(
+                                entry = entry,
+                                deleteUri = mediaUri,
+                                originalPath = resolvedPath
+                            )
+                        )
                     }
                 }
-
-                val restorePath = File(getVidMaxDownloadDir(appContext), displayName).absolutePath
-                val entry = VaultEntry(
-                    id = id,
-                    originalPath = restorePath,
-                    originalName = displayName,
-                    mimeType = mime,
-                    sizeBytes = dst.length(),
-                    hiddenAtMs = System.currentTimeMillis(),
-                    headerSize = headerSize
-                )
-                val current = loadEntries(appContext, key)
-                saveEntries(appContext, listOf(entry) + current, key)
-                entry
             }
+
+            if (removed) {
+                synchronized(indexLock) {
+                    addEntriesLocked(appContext, listOf(entry), key)
+                }
+                if (resolvedPath != null) {
+                    purgeMediaStoreAndScan(appContext, resolvedPath)
+                }
+                return@withContext HideOutcome.Hidden(entry)
+            }
+
+            deleteVaultArtifacts(appContext, id)
+            HideOutcome.Failed(
+                "Could not remove the original file. Grant All Files Access and try again.",
+                needsFullAccess = true
+            )
+        }
+
+    suspend fun commitStagedEntries(
+        context: Context,
+        staged: List<StagedHide>,
+        key: SecretKey
+    ): List<VaultEntry> = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val committed = mutableListOf<VaultEntry>()
+        for (item in staged) {
+            val vmxExists = findVmxFile(appContext, item.entry.id) != null
+            val originalGone = item.originalPath == null ||
+                !runCatching { File(item.originalPath).exists() }.getOrDefault(false)
+            if (vmxExists && originalGone) {
+                committed.add(item.entry)
+            } else {
+                deleteVaultArtifacts(appContext, item.entry.id)
+            }
+        }
+        if (committed.isNotEmpty()) {
+            synchronized(indexLock) {
+                addEntriesLocked(appContext, committed, key)
+            }
+            for (item in staged) {
+                if (item.originalPath != null && committed.any { it.id == item.entry.id }) {
+                    purgeMediaStoreAndScan(appContext, item.originalPath)
+                }
+            }
+        }
+        committed
+    }
+
+    suspend fun rollbackStagedEntries(context: Context, staged: List<StagedHide>) =
+        withContext(Dispatchers.IO) {
+            val appContext = context.applicationContext
+            staged.forEach { deleteVaultArtifacts(appContext, it.entry.id) }
         }
 
     suspend fun unhideEntry(context: Context, entry: VaultEntry, key: SecretKey): Result<File> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val vaultDir = getVaultDir(context)
-                val vmx = File(vaultDir, "${entry.id}.vmx")
-                val hdr = File(vaultDir, "${entry.id}.hdr")
-                require(vmx.exists()) { "Vault file is missing" }
+                val appContext = context.applicationContext
+                val vmx = findVmxFile(appContext, entry.id)
+                    ?: throw FileNotFoundException("Vault file is missing")
+                val hdr = findHdrFile(appContext, entry.id)
 
-                if (entry.headerSize > 0 && hdr.exists()) {
-                    val plainHeader = decryptBytes(hdr.readBytes(), key)
-                    RandomAccessFile(vmx, "rw").use { raf ->
-                        raf.seek(0L)
-                        raf.write(plainHeader)
-                    }
+                // Decrypt header into memory first so vmx stays intact if restore fails.
+                val plainHeader = if (entry.headerSize > 0 && hdr != null && hdr.exists()) {
+                    decryptBytes(hdr.readBytes(), key)
+                } else {
+                    ByteArray(0)
                 }
 
+                val hasFullAccess = StorageAccess.hasFullStorageAccess(appContext)
                 val intended = File(entry.originalPath)
-                val targetDir = intended.parentFile?.takeIf {
-                    if (!it.exists()) it.mkdirs()
-                    it.exists() && it.canWrite()
-                } ?: getVidMaxDownloadDir(context)
-                val restored = uniqueDestinationFile(targetDir, entry.originalName)
-
-                if (!vmx.renameTo(restored)) {
-                    FileInputStream(vmx).use { input ->
-                        FileOutputStream(restored).use { output -> input.copyTo(output, 64 * 1024) }
-                    }
-                    vmx.delete()
+                val directParent = intended.parentFile?.takeIf {
+                    runCatching {
+                        (it.exists() || it.mkdirs()) && it.isDirectory && it.canWrite()
+                    }.getOrDefault(false)
                 }
-                runCatching { hdr.delete() }
 
-                val remaining = loadEntries(context, key).filterNot { it.id == entry.id }
-                saveEntries(context, remaining, key)
-                MediaScannerConnection.scanFile(
-                    context.applicationContext,
-                    arrayOf(restored.absolutePath),
-                    arrayOf(entry.mimeType),
-                    null
-                )
-                restored
+                val restoredFile: File = if (hasFullAccess || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    val targetDir = directParent ?: getVidMaxDownloadDir(appContext)
+                    val restored = uniqueDestinationFile(targetDir, entry.originalName)
+                    if (runCatching { vmx.renameTo(restored) && restored.exists() }.getOrDefault(false)) {
+                        if (plainHeader.isNotEmpty()) {
+                            try {
+                                RandomAccessFile(restored, "rw").use { raf ->
+                                    raf.seek(0L)
+                                    raf.write(plainHeader)
+                                }
+                            } catch (e: Exception) {
+                                runCatching { restored.renameTo(vmx) }
+                                throw e
+                            }
+                        }
+                    } else {
+                        try {
+                            streamDecryptedToOutput(vmx, plainHeader, FileOutputStream(restored))
+                            require(restored.exists() && restored.length() == vmx.length()) {
+                                "Failed to verify restored file"
+                            }
+                        } catch (e: Exception) {
+                            runCatching { restored.delete() }
+                            throw e
+                        }
+                        runCatching { vmx.delete() }
+                    }
+                    deleteVaultArtifacts(appContext, entry.id)
+                    synchronized(indexLock) {
+                        val remaining = loadEntriesLocked(appContext, key).filterNot { it.id == entry.id }
+                        saveEntriesLocked(appContext, remaining, key)
+                    }
+                    val scanDone = CompletableDeferred<Unit>()
+                    runCatching {
+                        MediaScannerConnection.scanFile(
+                            appContext,
+                            arrayOf(restored.absolutePath),
+                            arrayOf(entry.mimeType)
+                        ) { _, _ -> scanDone.complete(Unit) }
+                    }.onFailure { scanDone.complete(Unit) }
+                    withTimeoutOrNull(2500L) { scanDone.await() }
+                    restored
+                } else {
+                    val restored = restoreViaMediaStore(appContext, entry, vmx, plainHeader)
+                    deleteVaultArtifacts(appContext, entry.id)
+                    synchronized(indexLock) {
+                        val remaining = loadEntriesLocked(appContext, key).filterNot { it.id == entry.id }
+                        saveEntriesLocked(appContext, remaining, key)
+                    }
+                    restored
+                }
+                restoredFile
             }
         }
 
+    private fun restoreViaMediaStore(
+        context: Context,
+        entry: VaultEntry,
+        vmx: File,
+        plainHeader: ByteArray
+    ): File {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            error("MediaStore restore requires Android 10+")
+        }
+        val resolver = context.contentResolver
+        val (primaryCollection, allowedRoots, fallbackRelPath) = when {
+            entry.mimeType.startsWith("video/") -> Triple(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                setOf("Movies", "DCIM", "Pictures", "Download"),
+                "Movies/VidMax/"
+            )
+            entry.mimeType.startsWith("audio/") -> Triple(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                setOf("Music", "Alarms", "Audiobooks", "Notifications", "Podcasts", "Ringtones", "Download"),
+                "Music/VidMax/"
+            )
+            entry.mimeType.startsWith("image/") -> Triple(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                setOf("Pictures", "DCIM", "Download"),
+                "Pictures/VidMax/"
+            )
+            else -> Triple(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                setOf("Download"),
+                "Download/VidMax/"
+            )
+        }
+
+        val extRoot = Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
+        val parentPath = File(entry.originalPath).parent?.trimEnd('/').orEmpty()
+        val derivedRel = if (parentPath.startsWith("$extRoot/")) {
+            val rel = parentPath.removePrefix("$extRoot/").trim('/')
+            val topDir = rel.substringBefore('/')
+            if (topDir in allowedRoots) "$rel/" else fallbackRelPath
+        } else {
+            fallbackRelPath
+        }
+
+        val primaryValues = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, entry.originalName)
+            put(MediaStore.MediaColumns.MIME_TYPE, entry.mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, derivedRel)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        var targetRelPath = derivedRel
+        val insertedUri = runCatching { resolver.insert(primaryCollection, primaryValues) }.getOrNull()
+            ?: run {
+                targetRelPath = "Download/VidMax/"
+                val fallbackValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, entry.originalName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, entry.mimeType)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, targetRelPath)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, fallbackValues)
+                    ?: error("Failed to create restored file in MediaStore")
+            }
+
+        try {
+            val output = resolver.openOutputStream(insertedUri)
+                ?: error("Failed to open destination stream")
+            streamDecryptedToOutput(vmx, plainHeader, output)
+            val doneValues = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }
+            resolver.update(insertedUri, doneValues, null, null)
+        } catch (e: Exception) {
+            runCatching { resolver.delete(insertedUri, null, null) }
+            throw e
+        }
+
+        val resolvedPath = queryDataColumn(resolver, insertedUri)
+        return if (!resolvedPath.isNullOrBlank()) {
+            File(resolvedPath)
+        } else {
+            File(Environment.getExternalStorageDirectory(), "$targetRelPath${entry.originalName}")
+        }
+    }
+
+    private fun streamDecryptedToOutput(vmx: File, plainHeader: ByteArray, out: OutputStream) {
+        out.use { output ->
+            if (plainHeader.isNotEmpty()) {
+                output.write(plainHeader)
+            }
+            RandomAccessFile(vmx, "r").use { raf ->
+                raf.seek(plainHeader.size.toLong())
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = raf.read(buf)
+                    if (n <= 0) break
+                    output.write(buf, 0, n)
+                }
+            }
+            output.flush()
+        }
+    }
+
     suspend fun deleteEntryPermanently(context: Context, entry: VaultEntry, key: SecretKey) =
         withContext(Dispatchers.IO) {
-            val vaultDir = getVaultDir(context)
-            runCatching { File(vaultDir, "${entry.id}.vmx").delete() }
-            runCatching { File(vaultDir, "${entry.id}.hdr").delete() }
-            val remaining = loadEntries(context, key).filterNot { it.id == entry.id }
-            saveEntries(context, remaining, key)
+            deleteVaultArtifacts(context, entry.id)
+            synchronized(indexLock) {
+                val remaining = loadEntriesLocked(context, key).filterNot { it.id == entry.id }
+                saveEntriesLocked(context, remaining, key)
+            }
         }
 
     fun readDecryptedHeader(context: Context, entry: VaultEntry, key: SecretKey): ByteArray {
         if (entry.headerSize <= 0) return ByteArray(0)
-        val hdr = File(getVaultDir(context), "${entry.id}.hdr")
+        val hdr = findHdrFile(context, entry.id) ?: return ByteArray(0)
         if (!hdr.exists()) return ByteArray(0)
         return decryptBytes(hdr.readBytes(), key)
     }
 
-    private fun removeFromMediaStore(context: Context, path: String) {
+    private fun findDeletableMediaStoreUri(
+        context: Context,
+        filePath: String,
+        knownVideoId: Long
+    ): Uri? {
         val resolver = context.applicationContext.contentResolver
-        val uris = listOf(
+        if (knownVideoId > 0L) {
+            val candidate = ContentUris.withAppendedId(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                knownVideoId
+            )
+            if (queryDataColumn(resolver, candidate) == filePath) {
+                return candidate
+            }
+        }
+        val collections = listOf(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        )
+        for (collection in collections) {
+            val foundId = runCatching {
+                resolver.query(
+                    collection,
+                    arrayOf(MediaStore.MediaColumns._ID),
+                    "${MediaStore.MediaColumns.DATA} = ?",
+                    arrayOf(filePath),
+                    null
+                )?.use { c ->
+                    if (c.moveToFirst()) c.getLong(0) else null
+                }
+            }.getOrNull()
+            if (foundId != null && foundId > 0L) {
+                return ContentUris.withAppendedId(collection, foundId)
+            }
+        }
+        return null
+    }
+
+    private fun resolveUriInfo(context: Context, uri: Uri): ResolvedUriInfo {
+        val resolver = context.contentResolver
+        if (uri.scheme == "file") {
+            val path = uri.path
+            val mediaUri = path?.let { findDeletableMediaStoreUri(context, it, -1L) }
+            return ResolvedUriInfo(path, mediaUri)
+        }
+
+        var resolvedPath: String? = null
+        var deletableMediaUri: Uri? = null
+
+        if (DocumentsContract.isDocumentUri(context, uri)) {
+            val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull().orEmpty()
+            when (uri.authority) {
+                "com.android.externalstorage.documents" -> {
+                    val parts = docId.split(":", limit = 2)
+                    val volume = parts.getOrNull(0).orEmpty()
+                    val relPath = parts.getOrNull(1).orEmpty()
+                    resolvedPath = if (volume.equals("primary", ignoreCase = true)) {
+                        if (relPath.isEmpty()) Environment.getExternalStorageDirectory().absolutePath
+                        else File(Environment.getExternalStorageDirectory(), relPath).absolutePath
+                    } else if (relPath.isNotEmpty()) {
+                        val candidate = File("/storage/$volume/$relPath")
+                        if (runCatching { candidate.exists() }.getOrDefault(false)) candidate.absolutePath else null
+                    } else {
+                        null
+                    }
+                }
+                "com.android.providers.media.documents" -> {
+                    val parts = docId.split(":", limit = 2)
+                    val type = parts.getOrNull(0).orEmpty()
+                    val idStr = parts.getOrNull(1).orEmpty()
+                    val numericId = idStr.toLongOrNull()
+                    val collection = when (type) {
+                        "video" -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                        "audio" -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                        "image" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                        else -> null
+                    }
+                    if (collection != null && numericId != null && numericId > 0L) {
+                        val itemUri = ContentUris.withAppendedId(collection, numericId)
+                        deletableMediaUri = itemUri
+                        resolvedPath = queryDataColumn(resolver, itemUri)
+                    } else if (type == "document" && numericId != null && numericId > 0L) {
+                        val filesUri = ContentUris.withAppendedId(
+                            MediaStore.Files.getContentUri("external"),
+                            numericId
+                        )
+                        resolvedPath = queryDataColumn(resolver, filesUri)
+                    }
+                }
+                "com.android.providers.downloads.documents" -> {
+                    if (docId.startsWith("raw:")) {
+                        resolvedPath = docId.removePrefix("raw:")
+                    } else {
+                        val numericId = if (docId.startsWith("msf:")) {
+                            docId.removePrefix("msf:").toLongOrNull()
+                        } else {
+                            docId.toLongOrNull()
+                        }
+                        if (numericId != null && numericId > 0L) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                val dlUri = ContentUris.withAppendedId(
+                                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                                    numericId
+                                )
+                                resolvedPath = queryDataColumn(resolver, dlUri)
+                            }
+                            if (resolvedPath == null) {
+                                val publicDl = ContentUris.withAppendedId(
+                                    Uri.parse("content://downloads/public_downloads"),
+                                    numericId
+                                )
+                                resolvedPath = queryDataColumn(resolver, publicDl)
+                            }
+                            if (resolvedPath == null) {
+                                val collections = listOf(
+                                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                                )
+                                for (collection in collections) {
+                                    val candidate = ContentUris.withAppendedId(collection, numericId)
+                                    val path = queryDataColumn(resolver, candidate)
+                                    if (!path.isNullOrBlank()) {
+                                        resolvedPath = path
+                                        deletableMediaUri = candidate
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (resolvedPath == null && uri.scheme == "content") {
+            resolvedPath = queryDataColumn(resolver, uri)
+            if (uri.authority == MediaStore.AUTHORITY) {
+                val segs = uri.pathSegments
+                val isTypedMediaItem = segs.size >= 4 &&
+                    segs[segs.lastIndex].toLongOrNull() != null &&
+                    segs[segs.lastIndex - 2] in setOf("video", "audio", "images")
+                if (isTypedMediaItem) {
+                    deletableMediaUri = uri
+                }
+            }
+        }
+
+        if (deletableMediaUri == null && !resolvedPath.isNullOrBlank()) {
+            deletableMediaUri = findDeletableMediaStoreUri(context, resolvedPath, -1L)
+        }
+        return ResolvedUriInfo(resolvedPath, deletableMediaUri)
+    }
+
+    private fun queryDataColumn(resolver: android.content.ContentResolver, uri: Uri): String? =
+        runCatching {
+            resolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns.DATA),
+                null,
+                null,
+                null
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(MediaStore.MediaColumns.DATA)
+                    if (idx >= 0 && !c.isNull(idx)) c.getString(idx) else null
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+
+    private suspend fun purgeMediaStoreAndScan(context: Context, path: String) {
+        if (runCatching { File(path).exists() }.getOrDefault(false)) return
+        val appContext = context.applicationContext
+        val resolver = appContext.contentResolver
+        val collections = listOf(
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             MediaStore.Files.getContentUri("external")
         )
-        for (uri in uris) {
+        for (collection in collections) {
+            val matchingIds = runCatching {
+                val ids = mutableListOf<Long>()
+                resolver.query(
+                    collection,
+                    arrayOf(MediaStore.MediaColumns._ID),
+                    "${MediaStore.MediaColumns.DATA} = ?",
+                    arrayOf(path),
+                    null
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        ids.add(c.getLong(0))
+                    }
+                }
+                ids
+            }.getOrDefault(emptyList())
+            for (id in matchingIds) {
+                runCatching {
+                    resolver.delete(ContentUris.withAppendedId(collection, id), null, null)
+                }
+            }
             runCatching {
-                resolver.delete(uri, "${MediaStore.MediaColumns.DATA} = ?", arrayOf(path))
+                resolver.delete(collection, "${MediaStore.MediaColumns.DATA} = ?", arrayOf(path))
             }
         }
+        val scanDone = CompletableDeferred<Unit>()
+        runCatching {
+            MediaScannerConnection.scanFile(
+                appContext,
+                arrayOf(path),
+                null
+            ) { _, _ -> scanDone.complete(Unit) }
+        }.onFailure { scanDone.complete(Unit) }
+        withTimeoutOrNull(1500L) { scanDone.await() }
     }
 
     private fun deriveKeyBytes(pin: String, salt: ByteArray): ByteArray {
@@ -424,7 +1113,8 @@ class VaultStreamProxy private constructor() : NanoHTTPD("127.0.0.1", 0) {
     private val targets = ConcurrentHashMap<String, StreamTarget>()
 
     fun register(context: Context, entry: VaultEntry, key: SecretKey): String {
-        val file = File(PrivateVaultManager.getVaultDir(context), "${entry.id}.vmx")
+        val file = PrivateVaultManager.findVmxFile(context, entry.id)
+            ?: throw FileNotFoundException("Vault file is missing")
         val header = PrivateVaultManager.readDecryptedHeader(context, entry, key)
         val token = UUID.randomUUID().toString()
         targets[token] = StreamTarget(
