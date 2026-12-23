@@ -86,14 +86,13 @@ fun VideoTrimmerToolScreen(
     viewModel: LibraryViewModel,
     onBack: () -> Unit,
     onPlayVideo: (List<VideoItem>, Int) -> Unit,
-    initialVideoPath: String? = null
+    initialVideo: VideoItem? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val allVideos by viewModel.allVideos.collectAsState()
 
-    var selectedVideo by remember { mutableStateOf<VideoItem?>(null) }
-    var initialConsumed by remember(initialVideoPath) { mutableStateOf(false) }
+    var selectedVideo by remember(initialVideo?.path) { mutableStateOf(initialVideo) }
     var showPicker by remember { mutableStateOf(false) }
     var range by remember { mutableStateOf(0f..1f) }
     var thumbnails by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
@@ -103,16 +102,6 @@ fun VideoTrimmerToolScreen(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var outputResult by remember { mutableStateOf<VideoTrimmerEngine.ProcessResult.Success?>(null) }
     val cancelFlag = remember { AtomicBoolean(false) }
-
-    LaunchedEffect(initialVideoPath, allVideos) {
-        if (!initialConsumed && !initialVideoPath.isNullOrBlank()) {
-            val match = allVideos.firstOrNull { it.path == initialVideoPath }
-            if (match != null) {
-                selectedVideo = match
-                initialConsumed = true
-            }
-        }
-    }
 
     LaunchedEffect(selectedVideo?.path) {
         val v = selectedVideo ?: return@LaunchedEffect

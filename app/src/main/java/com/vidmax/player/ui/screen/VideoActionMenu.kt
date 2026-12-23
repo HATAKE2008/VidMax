@@ -34,12 +34,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,6 +55,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,6 +86,7 @@ import java.io.File
  */
 fun shareVideo(context: Context, video: VideoItem) {
   val uri = getVideoUriFromPathForMulti(context, video.path)
+      ?: if (video.id > 0L) ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, video.id) else null
   if (uri != null) {
     val intent =
         Intent(Intent.ACTION_SEND).apply {
@@ -276,7 +277,9 @@ fun VideoActionMenuHost(
           onDismiss()
         },
         onToggleFavorite = {
+          val toastRes = if (isFavorite) R.string.home_toast_removed_favorites else R.string.home_toast_added_favorites
           viewModel.toggleVideoFavorite(video.path)
+          Toast.makeText(context, context.getString(toastRes), Toast.LENGTH_SHORT).show()
           onDismiss()
         },
         onAddToPlaylist = { showPlaylist = true },
@@ -287,10 +290,10 @@ fun VideoActionMenuHost(
         onDetails = { showDetails = true },
         onDelete = { showDeleteConfirm = true },
         onDismiss = onDismiss,
-        onHideToVault = onHideToVault?.let { cb -> { onDismiss(); cb(video) } },
-        onSendViaLocalSend = onSendViaLocalSend?.let { cb -> { onDismiss(); cb(video) } },
-        onConvertToMp3 = onConvertToMp3?.let { cb -> { onDismiss(); cb(video) } },
-        onTrimVideo = onTrimVideo?.let { cb -> { onDismiss(); cb(video) } })
+        onHideToVault = onHideToVault?.let { cb -> { cb(video); onDismiss() } },
+        onSendViaLocalSend = onSendViaLocalSend?.let { cb -> { cb(video); onDismiss() } },
+        onConvertToMp3 = onConvertToMp3?.let { cb -> { cb(video); onDismiss() } },
+        onTrimVideo = onTrimVideo?.let { cb -> { cb(video); onDismiss() } })
   }
 
   if (moveOpen) {
@@ -461,7 +464,9 @@ fun VideoActionSheet(
     onConvertToMp3: (() -> Unit)? = null,
     onTrimVideo: (() -> Unit)? = null,
 ) {
-  ModalBottomSheet(onDismissRequest = onDismiss) {
+  ModalBottomSheet(
+      onDismissRequest = onDismiss,
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
     Column(
         modifier =
             Modifier.fillMaxWidth()
@@ -584,30 +589,33 @@ fun VideoActionSheet(
                   color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                   modifier = Modifier.padding(vertical = 4.dp))
             }
-            ListItem(
-                headlineContent = {
-                  Text(
-                      text = label,
-                      color =
-                          if (isDestructive) MaterialTheme.colorScheme.error
-                          else MaterialTheme.colorScheme.onSurface,
-                      fontSize = 15.sp)
-                },
-                leadingContent = {
-                  Icon(
-                      imageVector = icon,
-                      contentDescription = null,
-                      tint =
-                          if (isDestructive) MaterialTheme.colorScheme.error
-                          else MaterialTheme.colorScheme.onSurface,
-                      modifier = Modifier.size(22.dp))
-                },
-                colors =
-                    ListItemDefaults.colors(
-                        containerColor =
-                            if (isDestructive) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.15f)
-                            else Color.Transparent),
-                modifier = Modifier.clickable { action() })
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (isDestructive) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.16f)
+                        else Color.Transparent
+                    )
+                    .clickable(role = Role.Button, onClick = action)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                  imageVector = icon,
+                  contentDescription = null,
+                  tint =
+                      if (isDestructive) MaterialTheme.colorScheme.error
+                      else MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.size(22.dp))
+              Spacer(modifier = Modifier.width(16.dp))
+              Text(
+                  text = label,
+                  color =
+                      if (isDestructive) MaterialTheme.colorScheme.error
+                      else MaterialTheme.colorScheme.onSurface,
+                  fontSize = 15.sp,
+                  fontWeight = FontWeight.Medium)
+            }
           }
           Spacer(modifier = Modifier.height(8.dp))
         }

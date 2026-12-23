@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vidmax.player.R
 import com.vidmax.player.data.model.AudioItem
+import com.vidmax.player.data.model.VideoItem
 import com.vidmax.player.tools.VideoToMp3Converter
 import com.vidmax.player.tools.formatDurationMs
 import com.vidmax.player.tools.formatToolFileSize
@@ -70,19 +71,53 @@ fun VideoToMp3ToolScreen(
     viewModel: LibraryViewModel,
     onBack: () -> Unit,
     onPlayAudio: (List<AudioItem>, Int) -> Unit,
-    initialVideoPath: String? = null
+    initialVideo: VideoItem? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val allVideos by viewModel.allVideos.collectAsState()
 
-    var sourcePath by remember { mutableStateOf<String?>(null) }
-    var sourceUri by remember { mutableStateOf<Uri?>(null) }
-    var sourceName by remember { mutableStateOf("") }
-    var sourceDurationMs by remember { mutableLongStateOf(0L) }
-    var sourceSizeBytes by remember { mutableLongStateOf(0L) }
-    var sourceFolderName by remember { mutableStateOf("") }
-    var outputName by remember { mutableStateOf("") }
+    val initialFile = remember(initialVideo?.path) { initialVideo?.let { File(it.path) } }
+    val initialReadable = remember(initialVideo?.path) {
+        initialFile != null && runCatching { initialFile.exists() && initialFile.canRead() }.getOrDefault(false)
+    }
+    val initialName = remember(initialVideo?.path) {
+        if (initialVideo == null) ""
+        else initialFile?.name?.takeIf { it.isNotBlank() } ?: "${initialVideo.title}.mp4"
+    }
+
+    var sourcePath by remember(initialVideo?.path) {
+        mutableStateOf(
+            when {
+                initialVideo == null -> null
+                initialReadable -> initialVideo.path
+                initialVideo.id > 0L -> null
+                else -> initialVideo.path
+            }
+        )
+    }
+    var sourceUri by remember(initialVideo?.path) {
+        mutableStateOf<Uri?>(
+            if (initialVideo != null && !initialReadable && initialVideo.id > 0L) {
+                ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, initialVideo.id)
+            } else null
+        )
+    }
+    var sourceName by remember(initialVideo?.path) { mutableStateOf(initialName) }
+    var sourceDurationMs by remember(initialVideo?.path) { mutableLongStateOf(initialVideo?.duration ?: 0L) }
+    var sourceSizeBytes by remember(initialVideo?.path) {
+        mutableLongStateOf(
+            if (initialVideo == null) 0L
+            else initialVideo.size.takeIf { it > 0L } ?: (initialFile?.length() ?: 0L)
+        )
+    }
+    var sourceFolderName by remember(initialVideo?.path) { mutableStateOf(initialVideo?.folderName.orEmpty()) }
+    var outputName by remember(initialVideo?.path) {
+        mutableStateOf(
+            if (initialVideo == null) ""
+            else initialFile?.nameWithoutExtension?.takeIf { it.isNotBlank() } ?: initialVideo.title
+        )
+    }
     var selectedBitrate by remember { mutableIntStateOf(192) }
     var showVideoPicker by remember { mutableStateOf(false) }
 
@@ -92,23 +127,31 @@ fun VideoToMp3ToolScreen(
     var completedResult by remember { mutableStateOf<VideoToMp3Converter.ConvertResult.Success?>(null) }
     val cancelFlag = remember { AtomicBoolean(false) }
 
-    var initialConsumed by remember(initialVideoPath) { mutableStateOf(false) }
-    LaunchedEffect(initialVideoPath, allVideos) {
-        if (!initialConsumed && !initialVideoPath.isNullOrBlank()) {
-            val match = allVideos.firstOrNull { it.path == initialVideoPath }
-            val file = File(initialVideoPath)
-            if (match != null || file.exists()) {
-                sourcePath = initialVideoPath
-                sourceUri = null
-                sourceName = file.name
-                sourceDurationMs = match?.duration ?: 0L
-                sourceSizeBytes = match?.size ?: file.length()
-                sourceFolderName = match?.folderName ?: file.parentFile?.name.orEmpty()
-                outputName = file.nameWithoutExtension
-                completedResult = null
-                errorMsg = null
-            }
-            initialConsumed = true
+    fun applyVideo(video: VideoItem) {
+        val file = File(video.path)
+        val readable = runCatching { file.exists() && file.canRead() }.getOrDefault(false)
+        if (readable) {
+            sourcePath = video.path
+            sourceUri = null
+        } else if (video.id > 0L) {
+            sourcePath = null
+            sourceUri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, video.id)
+        } else {
+            sourcePath = video.path
+            sourceUri = null
+        }
+        sourceName = file.name.ifBlank { "${video.title}.mp4" }
+        sourceDurationMs = video.duration
+        sourceSizeBytes = video.size.takeIf { it > 0L } ?: file.length()
+        sourceFolderName = video.folderName
+        outputName = file.nameWithoutExtension.ifBlank { video.title }
+        completedResult = null
+        errorMsg = null
+    }
+
+    LaunchedEffect(initialVideo?.path) {
+        if (initialVideo != null && sourceName.isBlank()) {
+            applyVideo(initialVideo)
         }
     }
 

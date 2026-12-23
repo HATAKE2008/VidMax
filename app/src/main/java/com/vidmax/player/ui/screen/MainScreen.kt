@@ -480,6 +480,7 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                 selectedLabel = selectedScreen,
                 backdropState = backdropState,
                 onSelect = { label ->
+                    pendingToolLaunch = null
                     selectedScreen = label
                     viewModel.closeFolder()
                     viewModel.closePlaylist()
