@@ -68,11 +68,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -80,6 +87,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -289,6 +297,78 @@ fun HomeScreen(
         } catch (e: IllegalArgumentException) {
           HomeContentMode.VIDEO
         })
+  }
+
+  val density = LocalDensity.current
+  val haptic = LocalHapticFeedback.current
+  var isQuickFiltersRevealed by rememberSaveable { mutableStateOf(false) }
+
+  LaunchedEffect(currentContentMode, inSelectionMode) {
+    if (currentContentMode != HomeContentMode.VIDEO || inSelectionMode) {
+      isQuickFiltersRevealed = false
+    }
+  }
+
+  val latestIsVideoTab by rememberUpdatedState(
+      currentContentMode == HomeContentMode.VIDEO && !inSelectionMode && videos.isNotEmpty()
+  )
+  val latestAtTop by rememberUpdatedState(videoListAtTop)
+  val latestRevealed by rememberUpdatedState(isQuickFiltersRevealed)
+  val latestCanAutoHide by rememberUpdatedState(activeFilter == HomeVideoFilter.ALL)
+
+  val revealThresholdPx = with(density) { 38.dp.toPx() }
+  val hideThresholdPx = with(density) { 32.dp.toPx() }
+
+  val quickFilterNestedScroll = remember(revealThresholdPx, hideThresholdPx) {
+    object : NestedScrollConnection {
+      private var pullDownAccumPx = 0f
+      private var pullUpAccumPx = 0f
+
+      override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (latestIsVideoTab && source == NestedScrollSource.UserInput) {
+          if (available.y < 0f) {
+            pullDownAccumPx = 0f
+            if (latestRevealed && latestCanAutoHide) {
+              pullUpAccumPx += -available.y
+              if (pullUpAccumPx >= hideThresholdPx) {
+                isQuickFiltersRevealed = false
+                pullUpAccumPx = 0f
+              }
+            }
+          } else if (available.y > 0f) {
+            pullUpAccumPx = 0f
+          }
+        }
+        return Offset.Zero
+      }
+
+      override fun onPostScroll(
+          consumed: Offset,
+          available: Offset,
+          source: NestedScrollSource
+      ): Offset {
+        if (latestIsVideoTab && source == NestedScrollSource.UserInput &&
+            latestAtTop && !latestRevealed && available.y > 0f
+        ) {
+          pullDownAccumPx += available.y
+          if (pullDownAccumPx >= revealThresholdPx) {
+            isQuickFiltersRevealed = true
+            pullDownAccumPx = 0f
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          }
+          // Consume only the reveal pull so PullToRefresh doesn't fire prematurely;
+          // subsequent pulls after reveal pass through normally.
+          return Offset(0f, available.y)
+        }
+        return Offset.Zero
+      }
+
+      override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        pullDownAccumPx = 0f
+        pullUpAccumPx = 0f
+        return Velocity.Zero
+      }
+    }
   }
 
   val folders by viewModel.folders.collectAsState()
@@ -706,10 +786,10 @@ fun HomeScreen(
                             },
                             onClick = {
                               topOverflowOpen = false
-                              val paths = selectedVideos.map { it.path }
+                              val targets = selectedVideos
                               selection = selection.clear()
-                              if (paths.isNotEmpty()) {
-                                onOpenTool(ToolLaunchRequest.SendFiles(paths))
+                              if (targets.isNotEmpty()) {
+                                onOpenTool(ToolLaunchRequest.SendFiles(targets))
                               }
                             })
                         DropdownMenuItem(
@@ -772,7 +852,7 @@ fun HomeScreen(
                                 onClick = {
                                   topOverflowOpen = false
                                   selection = selection.clear()
-                                  onOpenTool(ToolLaunchRequest.VideoToMp3(single.path))
+                                  onOpenTool(ToolLaunchRequest.VideoToMp3(single))
                                 })
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.home_menu_trim_video)) },
@@ -785,7 +865,7 @@ fun HomeScreen(
                                 onClick = {
                                   topOverflowOpen = false
                                   selection = selection.clear()
-                                  onOpenTool(ToolLaunchRequest.TrimVideo(single.path))
+                                  onOpenTool(ToolLaunchRequest.TrimVideo(single))
                                 })
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.home_cd_details)) },
@@ -894,15 +974,12 @@ fun HomeScreen(
 
                 IconButton(
                     onClick = { showSortViewSheet = true },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))) {
+                    modifier = Modifier.size(40.dp)) {
                   Icon(
                       imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_adjustments),
                       contentDescription = "Sort & View Options",
                       tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(21.dp))
+                      modifier = Modifier.size(22.dp))
                 }
 
                 IconButton(
@@ -1024,8 +1101,28 @@ fun HomeScreen(
                 }
         }
 
-        // Quick Smart Filter & Shuffle Bar (Video tab only)
-        if (currentContentMode == HomeContentMode.VIDEO && videos.isNotEmpty()) {
+        // Quick Smart Filter & Shuffle Bar — hidden by default; pull down at top to reveal
+        val showQuickFilterBar =
+            currentContentMode == HomeContentMode.VIDEO &&
+                !inSelectionMode &&
+                videos.isNotEmpty() &&
+                (isQuickFiltersRevealed || activeFilter != HomeVideoFilter.ALL)
+
+        AnimatedVisibility(
+            visible = showQuickFilterBar,
+            enter = expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + fadeIn(animationSpec = tween(220)),
+            exit = shrinkVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + fadeOut(animationSpec = tween(180))
+        ) {
           val filterChips = listOf(
               HomeVideoFilter.ALL to stringResource(R.string.home_filter_all),
               HomeVideoFilter.FAVORITES to (if (favoriteCount > 0) "${stringResource(R.string.home_filter_favorites)} ($favoriteCount)" else stringResource(R.string.home_filter_favorites)),
@@ -1146,7 +1243,7 @@ fun HomeScreen(
                 label = "homeContentAnim") { mode ->
                   when (mode) {
                     HomeContentMode.VIDEO -> {
-                      Column(modifier = Modifier.fillMaxSize()) {
+                      Column(modifier = Modifier.fillMaxSize().nestedScroll(quickFilterNestedScroll)) {
                         val lastPlayedVideoIndex =
                             remember(videos, recentVideoPath) {
                               videos.indexOfFirst { it.path == recentVideoPath }
@@ -1744,9 +1841,9 @@ fun HomeScreen(
       },
       onDismiss = { actionMenuVideo = null },
       onHideToVault = { video -> vaultHideTargets = listOf(video) },
-      onSendViaLocalSend = { video -> onOpenTool(ToolLaunchRequest.SendFiles(listOf(video.path))) },
-      onConvertToMp3 = { video -> onOpenTool(ToolLaunchRequest.VideoToMp3(video.path)) },
-      onTrimVideo = { video -> onOpenTool(ToolLaunchRequest.TrimVideo(video.path)) })
+      onSendViaLocalSend = { video -> onOpenTool(ToolLaunchRequest.SendFiles(listOf(video))) },
+      onConvertToMp3 = { video -> onOpenTool(ToolLaunchRequest.VideoToMp3(video)) },
+      onTrimVideo = { video -> onOpenTool(ToolLaunchRequest.TrimVideo(video)) })
 
   VaultQuickHideHost(
       videos = vaultHideTargets,

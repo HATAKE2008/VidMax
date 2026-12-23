@@ -2,7 +2,9 @@ package com.vidmax.player.ui.screen.tools
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentUris
 import android.content.Context
+import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -144,11 +146,32 @@ private fun QrCard(url: String, caption: String) {
 // File Send Screen (LocalSend Protocol v2 + Browser Link / QR)
 // ─────────────────────────────────────────────────────────────────────────────
 
+private fun videoToSendFileItem(video: VideoItem): SendFileItem? {
+    val f = File(video.path)
+    val readable = runCatching { f.exists() && f.canRead() }.getOrDefault(false)
+    val name = f.name.ifBlank { "${video.title}.mp4" }
+    return when {
+        readable -> SendFileItem(
+            fileName = name,
+            sizeBytes = f.length().takeIf { it > 0L } ?: video.size,
+            mimeType = guessMimeType(name),
+            file = f
+        )
+        video.id > 0L -> SendFileItem(
+            fileName = name,
+            sizeBytes = video.size,
+            mimeType = guessMimeType(name),
+            uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, video.id)
+        )
+        else -> null
+    }
+}
+
 @Composable
 fun FileSendToolScreen(
     viewModel: LibraryViewModel,
     onBack: () -> Unit,
-    initialVideoPaths: List<String> = emptyList()
+    initialVideos: List<VideoItem> = emptyList()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -156,22 +179,22 @@ fun FileSendToolScreen(
     val node = remember { LocalSendNode(context) }
 
     var selectedTab by remember { mutableStateOf(0) } // 0 = Nearby (LocalSend), 1 = Link / QR
-    val selectedFiles = remember { mutableStateListOf<SendFileItem>() }
-    var initialConsumed by remember(initialVideoPaths) { mutableStateOf(false) }
+    val selectedFiles = remember(initialVideos) {
+        mutableStateListOf<SendFileItem>().apply {
+            initialVideos.mapNotNull(::videoToSendFileItem).forEach { item ->
+                if (none { it.file?.absolutePath == item.file?.absolutePath && it.uri == item.uri && it.fileName == item.fileName }) {
+                    add(item)
+                }
+            }
+        }
+    }
+    var initialConsumed by remember(initialVideos) { mutableStateOf(initialVideos.isNotEmpty()) }
 
-    LaunchedEffect(initialVideoPaths, allVideos) {
-        if (!initialConsumed && initialVideoPaths.isNotEmpty()) {
-            initialVideoPaths.forEach { path ->
-                val f = File(path)
-                if (f.exists() && selectedFiles.none { it.file?.absolutePath == f.absolutePath }) {
-                    selectedFiles.add(
-                        SendFileItem(
-                            fileName = f.name,
-                            sizeBytes = f.length(),
-                            mimeType = guessMimeType(f.name),
-                            file = f
-                        )
-                    )
+    LaunchedEffect(initialVideos) {
+        if (!initialConsumed && initialVideos.isNotEmpty()) {
+            initialVideos.mapNotNull(::videoToSendFileItem).forEach { item ->
+                if (selectedFiles.none { it.file?.absolutePath == item.file?.absolutePath && it.uri == item.uri && it.fileName == item.fileName }) {
+                    selectedFiles.add(item)
                 }
             }
             initialConsumed = true

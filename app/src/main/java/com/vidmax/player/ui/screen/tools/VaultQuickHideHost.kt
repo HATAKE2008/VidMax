@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -211,6 +213,118 @@ fun VaultQuickHideHost(
     var confirmPin by remember(videos) { mutableStateOf("") }
     var pinError by remember(videos) { mutableStateOf<String?>(null) }
 
+    fun submitPin() {
+        if (isBusy || pinInput.length !in 4..6 || (!pinIsSet && confirmPin.length !in 4..6)) return
+        if (!pinIsSet && pinInput != confirmPin) {
+            pinError = context.getString(R.string.tools_vault_pin_mismatch)
+            return
+        }
+        isBusy = true
+        pinError = null
+        scope.launch {
+            val key = if (pinIsSet) {
+                PrivateVaultManager.verifyPin(context, pinInput)
+            } else {
+                PrivateVaultManager.setupPin(context, pinInput)
+            }
+            if (key == null) {
+                isBusy = false
+                pinError = context.getString(R.string.tools_vault_wrong_pin)
+                pinInput = ""
+                return@launch
+            }
+
+            val outcomes = videos.map { video ->
+                PrivateVaultManager.hideFile(context, video.path, key, video.id)
+            }
+            val hidden = outcomes.filterIsInstance<PrivateVaultManager.HideOutcome.Hidden>().map { it.entry }
+            val needsConsent = outcomes.filterIsInstance<PrivateVaultManager.HideOutcome.NeedsDeleteConsent>().map { it.staged }
+            val failures = outcomes.filterIsInstance<PrivateVaultManager.HideOutcome.Failed>()
+
+            if (hidden.isNotEmpty()) {
+                viewModel.onFilesHiddenFromLibrary(hidden.map { it.originalPath }.toSet())
+            }
+
+            if (needsConsent.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                pendingConsentHides = needsConsent
+                pendingImmediateHiddenCount = hidden.size
+                pendingFailureCount = failures.size
+                pendingFailureMessage = failures.firstOrNull()?.message
+                activeVaultKey = key
+                val launchResult = runCatching {
+                    val pendingIntent = MediaStore.createDeleteRequest(
+                        context.contentResolver,
+                        needsConsent.map { it.deleteUri }
+                    )
+                    deleteConsentLauncher.launch(
+                        IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                    )
+                }
+                if (launchResult.isSuccess) {
+                    return@launch
+                } else {
+                    pendingConsentHides = emptyList()
+                    pendingImmediateHiddenCount = 0
+                    pendingFailureCount = 0
+                    pendingFailureMessage = null
+                    activeVaultKey = null
+                    PrivateVaultManager.rollbackStagedEntries(context, needsConsent)
+                    isBusy = false
+                    accessPromptMessage = context.getString(R.string.tools_vault_need_access_msg)
+                    return@launch
+                }
+            }
+
+            if (needsConsent.isNotEmpty()) {
+                PrivateVaultManager.rollbackStagedEntries(context, needsConsent)
+            }
+
+            isBusy = false
+            val allFailures = if (needsConsent.isNotEmpty() && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                failures + PrivateVaultManager.HideOutcome.Failed(
+                    "All Files Access is required to remove the original file.",
+                    needsFullAccess = true
+                )
+            } else {
+                failures
+            }
+
+            when {
+                hidden.isNotEmpty() && allFailures.isEmpty() -> {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.tools_vault_hidden_toast, hidden.size),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    onCompleted(hidden.size)
+                }
+                hidden.isNotEmpty() -> {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.tools_vault_partial_hidden, hidden.size, allFailures.size),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    onCompleted(hidden.size)
+                }
+                allFailures.any { it.needsFullAccess } || (hidden.isEmpty() && needsConsent.isNotEmpty()) -> {
+                    accessPromptMessage = context.getString(R.string.tools_vault_need_access_msg)
+                }
+                else -> {
+                    Toast.makeText(
+                        context,
+                        context.getString(
+                            R.string.tools_vault_hide_failed,
+                            allFailures.size.coerceAtLeast(1),
+                            allFailures.firstOrNull()?.message ?: "Unknown error"
+                        ),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    onDismiss()
+                }
+            }
+        }
+    }
+
     AlertDialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
         shape = RoundedCornerShape(28.dp),
@@ -251,7 +365,13 @@ fun VaultQuickHideHost(
                     singleLine = true,
                     enabled = !isBusy,
                     visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword,
+                        imeAction = if (pinIsSet) ImeAction.Done else ImeAction.Next
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { if (pinIsSet) submitPin() }
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 )
@@ -266,7 +386,13 @@ fun VaultQuickHideHost(
                         singleLine = true,
                         enabled = !isBusy,
                         visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.NumberPassword,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { submitPin() }
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp)
                     )
@@ -294,116 +420,7 @@ fun VaultQuickHideHost(
             Button(
                 enabled = !isBusy && pinInput.length in 4..6 && (pinIsSet || confirmPin.length in 4..6),
                 shape = RoundedCornerShape(14.dp),
-                onClick = {
-                    if (!pinIsSet && pinInput != confirmPin) {
-                        pinError = context.getString(R.string.tools_vault_pin_mismatch)
-                        return@Button
-                    }
-                    isBusy = true
-                    pinError = null
-                    scope.launch {
-                        val key = if (pinIsSet) {
-                            PrivateVaultManager.verifyPin(context, pinInput)
-                        } else {
-                            PrivateVaultManager.setupPin(context, pinInput)
-                        }
-                        if (key == null) {
-                            isBusy = false
-                            pinError = context.getString(R.string.tools_vault_wrong_pin)
-                            pinInput = ""
-                            return@launch
-                        }
-
-                        val outcomes = videos.map { video ->
-                            PrivateVaultManager.hideFile(context, video.path, key, video.id)
-                        }
-                        val hidden = outcomes.filterIsInstance<PrivateVaultManager.HideOutcome.Hidden>().map { it.entry }
-                        val needsConsent = outcomes.filterIsInstance<PrivateVaultManager.HideOutcome.NeedsDeleteConsent>().map { it.staged }
-                        val failures = outcomes.filterIsInstance<PrivateVaultManager.HideOutcome.Failed>()
-
-                        if (hidden.isNotEmpty()) {
-                            viewModel.onFilesHiddenFromLibrary(hidden.map { it.originalPath }.toSet())
-                        }
-
-                        if (needsConsent.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            pendingConsentHides = needsConsent
-                            pendingImmediateHiddenCount = hidden.size
-                            pendingFailureCount = failures.size
-                            pendingFailureMessage = failures.firstOrNull()?.message
-                            activeVaultKey = key
-                            val launchResult = runCatching {
-                                val pendingIntent = MediaStore.createDeleteRequest(
-                                    context.contentResolver,
-                                    needsConsent.map { it.deleteUri }
-                                )
-                                deleteConsentLauncher.launch(
-                                    IntentSenderRequest.Builder(pendingIntent.intentSender).build()
-                                )
-                            }
-                            if (launchResult.isSuccess) {
-                                return@launch
-                            } else {
-                                pendingConsentHides = emptyList()
-                                pendingImmediateHiddenCount = 0
-                                pendingFailureCount = 0
-                                pendingFailureMessage = null
-                                activeVaultKey = null
-                                PrivateVaultManager.rollbackStagedEntries(context, needsConsent)
-                                isBusy = false
-                                accessPromptMessage = context.getString(R.string.tools_vault_need_access_msg)
-                                return@launch
-                            }
-                        }
-
-                        if (needsConsent.isNotEmpty()) {
-                            PrivateVaultManager.rollbackStagedEntries(context, needsConsent)
-                        }
-
-                        isBusy = false
-                        val allFailures = if (needsConsent.isNotEmpty() && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                            failures + PrivateVaultManager.HideOutcome.Failed(
-                                "All Files Access is required to remove the original file.",
-                                needsFullAccess = true
-                            )
-                        } else {
-                            failures
-                        }
-
-                        when {
-                            hidden.isNotEmpty() && allFailures.isEmpty() -> {
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.tools_vault_hidden_toast, hidden.size),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                onCompleted(hidden.size)
-                            }
-                            hidden.isNotEmpty() -> {
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.tools_vault_partial_hidden, hidden.size, allFailures.size),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                                onCompleted(hidden.size)
-                            }
-                            allFailures.any { it.needsFullAccess } || (hidden.isEmpty() && needsConsent.isNotEmpty()) -> {
-                                accessPromptMessage = context.getString(R.string.tools_vault_need_access_msg)
-                            }
-                            else -> {
-                                Toast.makeText(
-                                    context,
-                                    context.getString(
-                                        R.string.tools_vault_hide_failed,
-                                        allFailures.size.coerceAtLeast(1),
-                                        allFailures.firstOrNull()?.message ?: "Unknown error"
-                                    ),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                                onDismiss()
-                            }
-                        }
-                    }
-                }
+                onClick = { submitPin() }
             ) {
                 Text(stringResource(R.string.home_vault_hide_btn))
             }
