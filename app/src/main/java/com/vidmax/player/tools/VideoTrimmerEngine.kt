@@ -1,5 +1,6 @@
 package com.vidmax.player.tools
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaCodec
@@ -8,20 +9,35 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.FileInputStream
 import java.nio.ByteBuffer
 
 /**
  * Lossless keyframe-aligned Video Trimmer and Mute Video engines built directly on
  * Android MediaExtractor + MediaMuxer (no re-encoding, preserves original quality).
+ *
+ * On Android 10+ (API 29+), publishes finished MP4s via `MediaStore.Video.Media`
+ * into `Movies/VidMax/` so they are visible everywhere without All Files Access.
  */
 object VideoTrimmerEngine {
 
     sealed class ProcessResult {
-        data class Success(val outputFile: File) : ProcessResult()
+        data class Success(
+            val outputFile: File?,
+            val outputUri: Uri?,
+            val displayName: String,
+            val displayPath: String,
+            val sizeBytes: Long
+        ) : ProcessResult()
         data class Error(val message: String) : ProcessResult()
         data object Cancelled : ProcessResult()
     }
@@ -33,7 +49,10 @@ object VideoTrimmerEngine {
         return if (dir.exists() && dir.canWrite()) {
             dir
         } else {
-            val fallback = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir, "VidMax")
+            val fallback = File(
+                context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir,
+                "VidMax"
+            )
             if (!fallback.exists()) fallback.mkdirs()
             fallback
         }
@@ -44,14 +63,14 @@ object VideoTrimmerEngine {
         inputPath: String,
         startMs: Long,
         endMs: Long,
-        outputFile: File,
+        outputBaseName: String,
         onProgress: (Float) -> Unit,
         isCancelled: () -> Boolean
     ): ProcessResult = withContext(Dispatchers.IO) {
         remuxVideo(
             context = context,
             inputPath = inputPath,
-            outputFile = outputFile,
+            outputBaseName = outputBaseName,
             includeAudio = true,
             startUs = (startMs.coerceAtLeast(0L)) * 1000L,
             endUs = if (endMs > startMs) endMs * 1000L else Long.MAX_VALUE,
@@ -63,14 +82,14 @@ object VideoTrimmerEngine {
     suspend fun muteVideo(
         context: Context,
         inputPath: String,
-        outputFile: File,
+        outputBaseName: String,
         onProgress: (Float) -> Unit,
         isCancelled: () -> Boolean
     ): ProcessResult = withContext(Dispatchers.IO) {
         remuxVideo(
             context = context,
             inputPath = inputPath,
-            outputFile = outputFile,
+            outputBaseName = outputBaseName,
             includeAudio = false,
             startUs = 0L,
             endUs = Long.MAX_VALUE,
@@ -107,20 +126,32 @@ object VideoTrimmerEngine {
         frames
     }
 
-    private fun remuxVideo(
+    private suspend fun remuxVideo(
         context: Context,
         inputPath: String,
-        outputFile: File,
+        outputBaseName: String,
         includeAudio: Boolean,
         startUs: Long,
         endUs: Long,
         onProgress: (Float) -> Unit,
         isCancelled: () -> Boolean
     ): ProcessResult {
+        val appContext = context.applicationContext
+        val cleanBase = sanitizeFileName(
+            outputBaseName.removeSuffix(".mp4").removeSuffix(".MP4").ifBlank { "vidmax_edit" }
+        )
+        val useMediaStore = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        val targetFile = if (useMediaStore) {
+            File(appContext.cacheDir, "vidmax_edit_${System.currentTimeMillis()}.mp4")
+        } else {
+            uniqueDestinationFile(getEditedVideosDir(appContext), "$cleanBase.mp4")
+        }
+
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
         var muxerStarted = false
-        var success = false
+        var remuxOk = false
+        var publishedOk = false
 
         try {
             extractor.setDataSource(inputPath)
@@ -151,7 +182,7 @@ object VideoTrimmerEngine {
                 return ProcessResult.Error("No compatible video track found")
             }
 
-            muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = MediaMuxer(targetFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
 
             val rotation = readVideoRotation(inputPath)
             if (rotation != 0) {
@@ -172,7 +203,6 @@ object VideoTrimmerEngine {
             var basePtsUs = -1L
             if (startUs > 0L) {
                 extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-                // Anchor base timestamp at the first video sync frame when available.
                 if (videoTrackSrc >= 0) {
                     val sampleTrack = extractor.sampleTrackIndex
                     if (sampleTrack >= 0) {
@@ -198,7 +228,6 @@ object VideoTrimmerEngine {
                 val pts = extractor.sampleTime
                 if (pts < 0L) break
                 if (endUs < Long.MAX_VALUE && pts > endUs) {
-                    // Wait until video track finishes past endUs; skip samples past range.
                     if (srcTrack == videoTrackSrc || trackMap.size == 1) break
                     extractor.advance()
                     continue
@@ -220,20 +249,12 @@ object VideoTrimmerEngine {
                 val now = System.currentTimeMillis()
                 if (now - lastEmit >= 80L) {
                     lastEmit = now
-                    onProgress((adjustedPts.toFloat() / spanUs.toFloat()).coerceIn(0f, 0.99f))
+                    onProgress((adjustedPts.toFloat() / spanUs.toFloat()).coerceIn(0f, 0.96f))
                 }
                 extractor.advance()
             }
 
-            MediaScannerConnection.scanFile(
-                context.applicationContext,
-                arrayOf(outputFile.absolutePath),
-                arrayOf("video/mp4"),
-                null
-            )
-            onProgress(1f)
-            success = true
-            return ProcessResult.Success(outputFile)
+            remuxOk = true
         } catch (e: Exception) {
             return if (isCancelled()) {
                 ProcessResult.Cancelled
@@ -241,14 +262,121 @@ object VideoTrimmerEngine {
                 ProcessResult.Error(e.message ?: "Video processing failed")
             }
         } finally {
+            // CRITICAL: Stop and release MediaMuxer BEFORE copying into MediaStore
+            // so the MP4 moov atom is finalized.
             if (muxerStarted) {
                 runCatching { muxer?.stop() }
             }
             runCatching { muxer?.release() }
+            muxer = null
             runCatching { extractor.release() }
-            if (!success) {
-                runCatching { outputFile.delete() }
+            if (!remuxOk) {
+                runCatching { targetFile.delete() }
             }
+        }
+
+        return if (useMediaStore) {
+            var insertedUri: Uri? = null
+            try {
+                val resolver = appContext.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, "$cleanBase.mp4")
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(MediaStore.Video.Media.TITLE, cleanBase)
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/VidMax/")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: error("Failed to create video file in Movies/VidMax")
+                insertedUri = uri
+
+                val outStream = resolver.openOutputStream(uri, "w")
+                    ?: error("Failed to open video output stream")
+                FileInputStream(targetFile).use { input ->
+                    outStream.use { output ->
+                        input.copyTo(output, 128 * 1024)
+                        output.flush()
+                    }
+                }
+                resolver.update(uri, ContentValues().apply {
+                    put(MediaStore.Video.Media.IS_PENDING, 0)
+                }, null, null)
+
+                var resolvedPath: String? = null
+                var finalDisplayName = "$cleanBase.mp4"
+                var finalSize = targetFile.length()
+                runCatching {
+                    resolver.query(
+                        uri,
+                        arrayOf(
+                            MediaStore.Video.Media.DATA,
+                            MediaStore.Video.Media.DISPLAY_NAME,
+                            MediaStore.Video.Media.SIZE
+                        ),
+                        null,
+                        null,
+                        null
+                    )?.use { c ->
+                        if (c.moveToFirst()) {
+                            val dataIdx = c.getColumnIndex(MediaStore.Video.Media.DATA)
+                            val nameIdx = c.getColumnIndex(MediaStore.Video.Media.DISPLAY_NAME)
+                            val sizeIdx = c.getColumnIndex(MediaStore.Video.Media.SIZE)
+                            if (dataIdx >= 0 && !c.isNull(dataIdx)) resolvedPath = c.getString(dataIdx)
+                            if (nameIdx >= 0 && !c.isNull(nameIdx)) finalDisplayName = c.getString(nameIdx)
+                            if (sizeIdx >= 0 && !c.isNull(sizeIdx)) {
+                                val sz = c.getLong(sizeIdx)
+                                if (sz > 0L) finalSize = sz
+                            }
+                        }
+                    }
+                }
+                val outFile = resolvedPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+                if (outFile != null) {
+                    val scanDone = CompletableDeferred<Unit>()
+                    runCatching {
+                        MediaScannerConnection.scanFile(
+                            appContext,
+                            arrayOf(outFile.absolutePath),
+                            arrayOf("video/mp4")
+                        ) { _, _ -> scanDone.complete(Unit) }
+                    }.onFailure { scanDone.complete(Unit) }
+                    withTimeoutOrNull(1500L) { scanDone.await() }
+                }
+                publishedOk = true
+                onProgress(1f)
+                ProcessResult.Success(
+                    outputFile = outFile,
+                    outputUri = uri,
+                    displayName = finalDisplayName,
+                    displayPath = "Movies/VidMax/$finalDisplayName",
+                    sizeBytes = finalSize
+                )
+            } catch (e: Exception) {
+                if (!publishedOk) {
+                    insertedUri?.let { runCatching { appContext.contentResolver.delete(it, null, null) } }
+                }
+                ProcessResult.Error(e.message ?: "Failed to save video")
+            } finally {
+                runCatching { targetFile.delete() }
+            }
+        } else {
+            val scanDone = CompletableDeferred<Uri?>()
+            runCatching {
+                MediaScannerConnection.scanFile(
+                    appContext,
+                    arrayOf(targetFile.absolutePath),
+                    arrayOf("video/mp4")
+                ) { _, uri -> scanDone.complete(uri) }
+            }.onFailure { scanDone.complete(null) }
+            val scannedUri = withTimeoutOrNull(2500L) { scanDone.await() }
+            onProgress(1f)
+            ProcessResult.Success(
+                outputFile = targetFile,
+                outputUri = scannedUri,
+                displayName = targetFile.name,
+                displayPath = "Movies/VidMax/${targetFile.name}",
+                sizeBytes = targetFile.length()
+            )
         }
     }
 

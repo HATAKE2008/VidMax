@@ -103,12 +103,16 @@
     <string name="tools_vault_restored_toast">फ़ाइल वापस आ गई</string>
     <string name="tools_vault_delete_title">स्थायी रूप से हटाएँ?</string>
     <string name="tools_vault_empty_title">वॉल्ट खाली है</string>
-    <string name="tools_vault_empty_desc">छिपी हुई फ़ाइलें गैलरी और अन्य ऐप से गायब रहती हैं और डिस्क पर बिना अनएन्क्रिप्टेड कॉपी बनाए सीधे VidMax में चलती हैं।</string>
+    <string name="tools_vault_empty_desc">छिपी हुई फ़ाइलें अलग प्राइवेट स्टोरेज में चली जाती हैं — गैलरी, फ़ाइल मैनेजर और अन्य सभी ऐप से पूरी तरह गायब रहती हैं और केवल VidMax वॉल्ट में दिखाई देती हैं।</string>
     <string name="tools_vault_need_access_title">All Files Access आवश्यक है</string>
     <string name="tools_vault_need_access_msg">मूल फ़ाइलों को स्टोरेज से पूरी तरह हटाने और उनके मूल फ़ोल्डर में वापस लाने के लिए VidMax को All Files Access अनुमति दें।</string>
     <string name="tools_vault_hide_failed">%1$d फ़ाइलें छिपाई नहीं जा सकीं: %2$s</string>
     <string name="tools_vault_hide_cancelled">छिपाना रद्द किया गया — मूल फ़ाइलें सुरक्षित हैं।</string>
     <string name="tools_vault_partial_hidden">%1$d फ़ाइलें छिपाई गईं; %2$d विफल रहीं।</string>
+    <string name="tools_vault_low_space">इस फ़ाइल को प्राइवेट वॉल्ट में रखने के लिए पर्याप्त स्टोरेज जगह नहीं है।</string>
+    <string name="tools_picker_selected_count">%1$d चयनित</string>
+    <string name="tools_picker_select_all">सभी चुनें</string>
+    <string name="tools_change_video">बदलें</string>
 
     <!-- Duplicate & Large Cleaner -->
     <string name="tools_cleaner_title">डुप्लीकेट और बड़ी फ़ाइल क्लीनर</string>

@@ -3,14 +3,20 @@ package com.vidmax.player.tools
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaDataSource
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Base64
+import android.util.LruCache
 import com.vidmax.player.utils.StorageAccess
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.CompletableDeferred
@@ -42,11 +48,12 @@ import javax.crypto.spec.SecretKeySpec
  *
  * - PIN verification and vault key derivation use PBKDF2WithHmacSHA256 (100k iterations)
  *   with separate random salts.
- * - The encrypted index (`vault_index.enc`) and encrypted headers (`<id>.hdr`) live in
- *   app-internal storage so toggling All Files Access never orphans hidden items.
- * - Payload files (`<id>.vmx`) are stored in `.VidMaxVault/` (with `.nomedia`) when
- *   All Files Access is available for instant same-volume moves, or in internal vault
- *   storage otherwise.
+ * - The encrypted index (`vault_index.enc`), encrypted headers (`<id>.hdr`), and all
+ *   newly hidden payload files (`<id>.vmx`) live strictly in app-private internal
+ *   storage (`context.filesDir/vault/`) so hidden files are completely invisible to
+ *   Gallery, File Managers (even with "Show hidden files" ON), USB/MTP, and other apps.
+ * - Legacy payloads stored in `.VidMaxVault/` remain readable for seamless migration
+ *   and the folder is removed automatically once empty.
  * - Originals are verified removed before committing to the vault index. On Android 11+
  *   without All Files Access, files are staged and deletion consent is requested via
  *   `MediaStore.createDeleteRequest` before committing (or rolled back on cancel).
@@ -93,6 +100,11 @@ object PrivateVaultManager {
     private const val INDEX_FILE = "vault_index.enc"
 
     private val indexLock = Any()
+    private val thumbCache = LruCache<String, Bitmap>(24)
+
+    fun clearThumbnailCache() {
+        thumbCache.evictAll()
+    }
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -115,19 +127,6 @@ object PrivateVaultManager {
     private fun getExternalVaultDir(): File =
         File(Environment.getExternalStorageDirectory(), ".VidMaxVault")
 
-    private fun getWritableExternalVaultDir(context: Context): File? {
-        if (!StorageAccess.hasFullStorageAccess(context)) return null
-        val extVault = getExternalVaultDir()
-        val ok = runCatching {
-            if (!extVault.exists()) extVault.mkdirs()
-            extVault.exists() && extVault.canWrite()
-        }.getOrDefault(false)
-        if (!ok) return null
-        val nomedia = File(extVault, ".nomedia")
-        if (!nomedia.exists()) runCatching { nomedia.createNewFile() }
-        return extVault
-    }
-
     fun findVmxFile(context: Context, id: String): File? {
         val internal = File(getInternalVaultDir(context), "$id.vmx")
         if (internal.exists()) return internal
@@ -143,12 +142,35 @@ object PrivateVaultManager {
     }
 
     private fun deleteVaultArtifacts(context: Context, id: String) {
+        thumbCache.remove(id)
         val internal = getInternalVaultDir(context)
         val external = getExternalVaultDir()
         runCatching { File(internal, "$id.vmx").delete() }
         runCatching { File(internal, "$id.hdr").delete() }
         runCatching { File(external, "$id.vmx").delete() }
         runCatching { File(external, "$id.hdr").delete() }
+        cleanupLegacyExternalVaultIfEmpty()
+    }
+
+    private fun cleanupLegacyExternalVaultIfEmpty() {
+        runCatching {
+            val external = getExternalVaultDir()
+            if (!external.exists() || !external.isDirectory) return
+            val children = external.listFiles() ?: return
+            val hasVmx = children.any { it.name.endsWith(".vmx", ignoreCase = true) }
+            if (!hasVmx) {
+                children.forEach { if (it.name == ".nomedia" || it.name == INDEX_FILE) runCatching { it.delete() } }
+                if (external.listFiles().isNullOrEmpty()) {
+                    external.delete()
+                }
+            }
+        }
+    }
+
+    private fun hasEnoughInternalSpace(dir: File, requiredBytes: Long): Boolean {
+        return runCatching {
+            StatFs(dir.absolutePath).availableBytes >= requiredBytes + 8L * 1024L * 1024L
+        }.getOrDefault(true)
     }
 
     private fun deleteHdrArtifacts(context: Context, id: String) {
@@ -393,9 +415,15 @@ object PrivateVaultManager {
         val mime = guessMimeType(originalName)
         val hasFullAccess = StorageAccess.hasFullStorageAccess(appContext)
 
+        val internalDir = getInternalVaultDir(appContext)
+        if (!hasEnoughInternalSpace(internalDir, originalSize)) {
+            return@withContext HideOutcome.Failed(
+                "Not enough storage space to move this file into Private Vault."
+            )
+        }
+
         if (hasFullAccess) {
-            val targetDir = getWritableExternalVaultDir(appContext) ?: getInternalVaultDir(appContext)
-            val dst = File(targetDir, "$id.vmx")
+            val dst = File(internalDir, "$id.vmx")
             val movedAtomically = runCatching { src.renameTo(dst) && dst.exists() && !src.exists() }
                 .getOrDefault(false)
 
@@ -449,7 +477,7 @@ object PrivateVaultManager {
         }
 
         // Without All Files Access: stage encrypted copy internally, then delete original.
-        val dst = File(getInternalVaultDir(appContext), "$id.vmx")
+        val dst = File(internalDir, "$id.vmx")
         val headerSize = try {
             FileInputStream(src).use { input ->
                 FileOutputStream(dst).use { output -> input.copyTo(output, 64 * 1024) }
@@ -524,10 +552,11 @@ object PrivateVaultManager {
             }
 
             var displayName = resolvedPath?.let { File(it).name } ?: "hidden_file_${System.currentTimeMillis()}"
+            var expectedSize = 0L
             runCatching {
                 appContext.contentResolver.query(
                     uri,
-                    arrayOf(OpenableColumns.DISPLAY_NAME),
+                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
                     null,
                     null,
                     null
@@ -537,12 +566,22 @@ object PrivateVaultManager {
                         if (idx >= 0 && !c.isNull(idx)) {
                             displayName = sanitizeFileName(c.getString(idx))
                         }
+                        val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                        if (sizeIdx >= 0 && !c.isNull(sizeIdx)) {
+                            expectedSize = c.getLong(sizeIdx).coerceAtLeast(0L)
+                        }
                     }
                 }
             }
             val mime = appContext.contentResolver.getType(uri) ?: guessMimeType(displayName)
             val id = UUID.randomUUID().toString()
-            val dst = File(getInternalVaultDir(appContext), "$id.vmx")
+            val internalDir = getInternalVaultDir(appContext)
+            if (expectedSize > 0L && !hasEnoughInternalSpace(internalDir, expectedSize)) {
+                return@withContext HideOutcome.Failed(
+                    "Not enough storage space to move this file into Private Vault."
+                )
+            }
+            val dst = File(internalDir, "$id.vmx")
 
             val headerSize = try {
                 appContext.contentResolver.openInputStream(uri)?.use { input ->
@@ -852,6 +891,102 @@ object PrivateVaultManager {
         val hdr = findHdrFile(context, entry.id) ?: return ByteArray(0)
         if (!hdr.exists()) return ByteArray(0)
         return decryptBytes(hdr.readBytes(), key)
+    }
+
+    /**
+     * Loads a small thumbnail entirely in memory without writing unencrypted bytes to disk.
+     * Results are cached in RAM ([thumbCache]) and cleared on lock/dispose.
+     */
+    suspend fun loadVaultThumbnail(
+        context: Context,
+        entry: VaultEntry,
+        key: SecretKey
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        thumbCache.get(entry.id)?.let { return@withContext it }
+        val isVideo = entry.mimeType.startsWith("video/")
+        val isImage = entry.mimeType.startsWith("image/")
+        if (!isVideo && !isImage) return@withContext null
+
+        val vmx = findVmxFile(context, entry.id) ?: return@withContext null
+        if (!vmx.exists()) return@withContext null
+        val header = runCatching { readDecryptedHeader(context, entry, key) }.getOrNull()
+            ?: return@withContext null
+
+        try {
+            val bitmap: Bitmap? = if (isVideo) {
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(VaultMediaDataSource(vmx, header))
+                    val raw = mmr.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: mmr.getFrameAtTime(0L)
+                    raw?.let { frame ->
+                        val maxW = 240
+                        if (frame.width > maxW) {
+                            val targetH = ((frame.height.toFloat() / frame.width.coerceAtLeast(1)) * maxW)
+                                .toInt().coerceAtLeast(1)
+                            val scaled = Bitmap.createScaledBitmap(frame, maxW, targetH, true)
+                            if (scaled !== frame) frame.recycle()
+                            scaled
+                        } else {
+                            frame
+                        }
+                    }
+                } finally {
+                    runCatching { mmr.release() }
+                }
+            } else {
+                val totalLen = vmx.length()
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                VaultDecryptInputStream(vmx, header, 0L, totalLen).use { stream ->
+                    BitmapFactory.decodeStream(stream, null, bounds)
+                }
+                var sample = 1
+                while (bounds.outWidth / sample > 480 || bounds.outHeight / sample > 480) {
+                    sample *= 2
+                }
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                VaultDecryptInputStream(vmx, header, 0L, totalLen).use { stream ->
+                    BitmapFactory.decodeStream(stream, null, opts)
+                }
+            }
+            if (bitmap != null) {
+                thumbCache.put(entry.id, bitmap)
+            }
+            bitmap
+        } catch (_: Exception) {
+            null
+        } finally {
+            header.fill(0)
+        }
+    }
+
+    private class VaultMediaDataSource(
+        file: File,
+        private val header: ByteArray
+    ) : MediaDataSource() {
+        private val raf = RandomAccessFile(file, "r")
+        private val fileSize = file.length()
+
+        override fun getSize(): Long = fileSize
+
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            if (position >= fileSize) return -1
+            if (size <= 0) return 0
+            val available = (fileSize - position).coerceAtMost(size.toLong()).toInt()
+            if (position < header.size) {
+                val fromHdr = minOf(available, header.size - position.toInt())
+                System.arraycopy(header, position.toInt(), buffer, offset, fromHdr)
+                return fromHdr
+            }
+            synchronized(raf) {
+                raf.seek(position)
+                return raf.read(buffer, offset, available)
+            }
+        }
+
+        override fun close() {
+            runCatching { raf.close() }
+        }
     }
 
     private fun findDeletableMediaStoreUri(
@@ -1168,60 +1303,6 @@ class VaultStreamProxy private constructor() : NanoHTTPD("127.0.0.1", 0) {
         return resp
     }
 
-    private class VaultDecryptInputStream(
-        file: File,
-        private val header: ByteArray,
-        startOffset: Long,
-        private var remaining: Long
-    ) : InputStream() {
-        private val raf = RandomAccessFile(file, "r")
-        private var position = startOffset
-
-        init {
-            if (position >= header.size) {
-                raf.seek(position)
-            } else {
-                raf.seek(header.size.toLong())
-            }
-        }
-
-        override fun read(): Int {
-            if (remaining <= 0L) return -1
-            val b = if (position < header.size) {
-                header[position.toInt()].toInt() and 0xFF
-            } else {
-                raf.read()
-            }
-            if (b >= 0) {
-                position++
-                remaining--
-            }
-            return b
-        }
-
-        override fun read(b: ByteArray, off: Int, len: Int): Int {
-            if (remaining <= 0L) return -1
-            val toRead = minOf(len.toLong(), remaining).toInt()
-            if (position < header.size) {
-                val fromHdr = minOf(toRead, header.size - position.toInt())
-                System.arraycopy(header, position.toInt(), b, off, fromHdr)
-                position += fromHdr
-                remaining -= fromHdr
-                return fromHdr
-            }
-            val n = raf.read(b, off, toRead)
-            if (n > 0) {
-                position += n
-                remaining -= n
-            }
-            return n
-        }
-
-        override fun close() {
-            runCatching { raf.close() }
-        }
-    }
-
     companion object {
         @Volatile
         private var instance: VaultStreamProxy? = null
@@ -1242,5 +1323,59 @@ class VaultStreamProxy private constructor() : NanoHTTPD("127.0.0.1", 0) {
                 instance = null
             }
         }
+    }
+}
+
+internal class VaultDecryptInputStream(
+    file: File,
+    private val header: ByteArray,
+    startOffset: Long,
+    private var remaining: Long
+) : InputStream() {
+    private val raf = RandomAccessFile(file, "r")
+    private var position = startOffset
+
+    init {
+        if (position >= header.size) {
+            raf.seek(position)
+        } else {
+            raf.seek(header.size.toLong())
+        }
+    }
+
+    override fun read(): Int {
+        if (remaining <= 0L) return -1
+        val b = if (position < header.size) {
+            header[position.toInt()].toInt() and 0xFF
+        } else {
+            raf.read()
+        }
+        if (b >= 0) {
+            position++
+            remaining--
+        }
+        return b
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (remaining <= 0L) return -1
+        val toRead = minOf(len.toLong(), remaining).toInt()
+        if (position < header.size) {
+            val fromHdr = minOf(toRead, header.size - position.toInt())
+            System.arraycopy(header, position.toInt(), b, off, fromHdr)
+            position += fromHdr
+            remaining -= fromHdr
+            return fromHdr
+        }
+        val n = raf.read(b, off, toRead)
+        if (n > 0) {
+            position += n
+            remaining -= n
+        }
+        return n
+    }
+
+    override fun close() {
+        runCatching { raf.close() }
     }
 }

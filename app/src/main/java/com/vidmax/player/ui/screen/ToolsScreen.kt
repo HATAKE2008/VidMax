@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -69,6 +70,14 @@ private enum class ToolRoute {
     CLEANER,
     INSPECTOR
 }
+
+private val AccentBlue = Color(0xFF3B82F6)
+private val AccentEmerald = Color(0xFF10B981)
+private val AccentIndigo = Color(0xFF6366F1)
+private val AccentAmber = Color(0xFFF59E0B)
+private val AccentRose = Color(0xFFF43F5E)
+private val AccentCyan = Color(0xFF06B6D4)
+private val AccentSky = Color(0xFF0EA5E9)
 
 /**
  * Dedicated Tools Panel containing only genuine media & file utilities:
@@ -145,20 +154,20 @@ private fun ToolsHubContent(onOpenTool: (ToolRoute) -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 150.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 150.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 6.dp)
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = stringResource(R.string.tools_title),
                     color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -166,7 +175,7 @@ private fun ToolsHubContent(onOpenTool: (ToolRoute) -> Unit) {
                     text = stringResource(R.string.tools_subtitle),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 2.dp)
+                    modifier = Modifier.padding(top = 3.dp)
                 )
             }
         }
@@ -184,14 +193,14 @@ private fun ToolsHubContent(onOpenTool: (ToolRoute) -> Unit) {
                 )
                 Box(
                     modifier = Modifier
-                        .padding(top = 8.dp, end = 4.dp)
+                        .padding(top = 6.dp, end = 4.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.primaryContainer)
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .background(AccentBlue.copy(alpha = 0.14f))
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = "LocalSend v2",
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = AccentBlue,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -201,12 +210,13 @@ private fun ToolsHubContent(onOpenTool: (ToolRoute) -> Unit) {
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 TransferActionCard(
                     title = stringResource(R.string.tools_send_title),
                     subtitle = stringResource(R.string.tools_send_sub),
                     iconRes = R.drawable.ic_tabler_send,
+                    accentColor = AccentBlue,
                     onClick = { onOpenTool(ToolRoute.SEND) },
                     modifier = Modifier.weight(1f)
                 )
@@ -214,6 +224,7 @@ private fun ToolsHubContent(onOpenTool: (ToolRoute) -> Unit) {
                     title = stringResource(R.string.tools_receive_title),
                     subtitle = stringResource(R.string.tools_receive_sub),
                     iconRes = R.drawable.ic_tabler_download,
+                    accentColor = AccentEmerald,
                     onClick = { onOpenTool(ToolRoute.RECEIVE) },
                     modifier = Modifier.weight(1f)
                 )
@@ -227,21 +238,24 @@ private fun ToolsHubContent(onOpenTool: (ToolRoute) -> Unit) {
                 ToolRow(
                     title = stringResource(R.string.tools_mp3_title),
                     subtitle = stringResource(R.string.tools_mp3_sub),
-                    iconRes = R.drawable.ic_tabler_music,
+                    iconRes = R.drawable.ic_tabler_file_music,
+                    accentColor = AccentIndigo,
                     onClick = { onOpenTool(ToolRoute.VIDEO_TO_MP3) }
                 )
                 ToolDivider()
                 ToolRow(
                     title = stringResource(R.string.tools_trim_title),
                     subtitle = stringResource(R.string.tools_trim_sub),
-                    iconRes = R.drawable.ic_tabler_crop,
+                    iconRes = R.drawable.ic_tabler_scissors,
+                    accentColor = AccentAmber,
                     onClick = { onOpenTool(ToolRoute.TRIMMER) }
                 )
                 ToolDivider()
                 ToolRow(
                     title = stringResource(R.string.tools_mute_title),
                     subtitle = stringResource(R.string.tools_mute_sub),
-                    iconRes = R.drawable.ic_tabler_volume,
+                    iconRes = R.drawable.ic_tabler_volume_off,
+                    accentColor = AccentRose,
                     onClick = { onOpenTool(ToolRoute.MUTE) }
                 )
             }
@@ -254,21 +268,24 @@ private fun ToolsHubContent(onOpenTool: (ToolRoute) -> Unit) {
                 ToolRow(
                     title = stringResource(R.string.tools_vault_title),
                     subtitle = stringResource(R.string.tools_vault_sub),
-                    iconRes = R.drawable.ic_tabler_lock,
+                    iconRes = R.drawable.ic_tabler_shield_lock,
+                    accentColor = AccentEmerald,
                     onClick = { onOpenTool(ToolRoute.VAULT) }
                 )
                 ToolDivider()
                 ToolRow(
                     title = stringResource(R.string.tools_cleaner_title),
                     subtitle = stringResource(R.string.tools_cleaner_sub),
-                    iconRes = R.drawable.ic_tabler_trash,
+                    iconRes = R.drawable.ic_tabler_sparkles,
+                    accentColor = AccentCyan,
                     onClick = { onOpenTool(ToolRoute.CLEANER) }
                 )
                 ToolDivider()
                 ToolRow(
                     title = stringResource(R.string.tools_inspector_title),
                     subtitle = stringResource(R.string.tools_inspector_sub),
-                    iconRes = R.drawable.ic_tabler_info_circle,
+                    iconRes = R.drawable.ic_tabler_file_analytics,
+                    accentColor = AccentSky,
                     onClick = { onOpenTool(ToolRoute.INSPECTOR) }
                 )
             }
@@ -281,29 +298,49 @@ private fun TransferActionCard(
     title: String,
     subtitle: String,
     iconRes: Int,
+    accentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(
+                width = 0.8.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
+                shape = RoundedCornerShape(22.dp)
+            )
             .clickable(role = Role.Button, onClick = onClick)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
         ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accentColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = ImageVector.vectorResource(iconRes),
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(23.dp)
+                )
+            }
             Icon(
-                imageVector = ImageVector.vectorResource(iconRes),
+                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_chevron_right),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(22.dp)
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .size(18.dp)
             )
         }
         Column {
@@ -322,7 +359,7 @@ private fun TransferActionCard(
                 lineHeight = 16.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp)
+                modifier = Modifier.padding(top = 3.dp)
             )
         }
     }
@@ -332,13 +369,13 @@ private fun TransferActionCard(
 private fun ToolSectionHeader(title: String, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
-            .padding(start = 4.dp, end = 4.dp, top = 8.dp),
+            .padding(start = 4.dp, end = 4.dp, top = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
                 .width(3.dp)
-                .height(12.dp)
+                .height(13.dp)
                 .clip(RoundedCornerShape(50))
                 .background(MaterialTheme.colorScheme.primary)
         )
@@ -347,7 +384,7 @@ private fun ToolSectionHeader(title: String, modifier: Modifier = Modifier) {
             text = title,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -359,8 +396,13 @@ private fun ToolGroupCard(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(
+                width = 0.8.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
+                shape = RoundedCornerShape(20.dp)
+            )
             .padding(vertical = 4.dp)
     ) {
         content()
@@ -371,7 +413,7 @@ private fun ToolGroupCard(content: @Composable () -> Unit) {
 private fun ToolDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(start = 72.dp, end = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
     )
 }
 
@@ -380,54 +422,55 @@ private fun ToolRow(
     title: String,
     subtitle: String,
     iconRes: Int,
+    accentColor: Color,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 60.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .size(42.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(accentColor.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = ImageVector.vectorResource(iconRes),
                 contentDescription = null,
                 modifier = Modifier.size(22.dp),
-                tint = MaterialTheme.colorScheme.primary
+                tint = accentColor
             )
         }
-        Spacer(modifier = Modifier.width(16.dp))
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
                 modifier = Modifier.padding(top = 2.dp)
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(10.dp))
         Icon(
             imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_chevron_right),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp)
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+            modifier = Modifier.size(20.dp)
         )
     }
 }

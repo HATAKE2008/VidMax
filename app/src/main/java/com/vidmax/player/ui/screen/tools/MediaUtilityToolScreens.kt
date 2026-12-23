@@ -72,7 +72,6 @@ import com.vidmax.player.tools.StorageScanResult
 import com.vidmax.player.tools.VideoTrimmerEngine
 import com.vidmax.player.tools.formatDurationMs
 import com.vidmax.player.tools.formatToolFileSize
-import com.vidmax.player.tools.uniqueDestinationFile
 import com.vidmax.player.viewmodel.LibraryViewModel
 import kotlinx.coroutines.launch
 import java.io.File
@@ -100,13 +99,13 @@ fun VideoTrimmerToolScreen(
     var isProcessing by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var outputFile by remember { mutableStateOf<File?>(null) }
+    var outputResult by remember { mutableStateOf<VideoTrimmerEngine.ProcessResult.Success?>(null) }
     val cancelFlag = remember { AtomicBoolean(false) }
 
     LaunchedEffect(selectedVideo?.path) {
         val v = selectedVideo ?: return@LaunchedEffect
         range = 0f..1f
-        outputFile = null
+        outputResult = null
         errorMsg = null
         thumbnails = VideoTrimmerEngine.extractPreviewThumbnails(v.path, v.duration, count = 6)
     }
@@ -130,18 +129,31 @@ fun VideoTrimmerToolScreen(
         ) {
             item {
                 ToolCard {
-                    Button(
-                        onClick = { showPicker = true },
-                        enabled = !isProcessing,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_movie),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                    val v = selectedVideo
+                    if (v == null) {
+                        Button(
+                            onClick = { showPicker = true },
+                            enabled = !isProcessing,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_movie),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.tools_pick_video), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else {
+                        SelectedVideoPreviewCard(
+                            title = v.title,
+                            subtitle = "${formatDurationMs(v.duration)} · ${formatToolFileSize(v.size)} · ${v.folderName}",
+                            path = v.path,
+                            durationMs = v.duration,
+                            isVideo = true,
+                            onChange = if (!isProcessing) ({ showPicker = true }) else null
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(selectedVideo?.title ?: stringResource(R.string.tools_pick_video), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -199,7 +211,12 @@ fun VideoTrimmerToolScreen(
                         }
                         Spacer(modifier = Modifier.height(14.dp))
                         if (isProcessing) {
-                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(50))
+                            )
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -219,14 +236,10 @@ fun VideoTrimmerToolScreen(
                                         return@Button
                                     }
                                     val srcFile = File(video.path)
-                                    val dest = uniqueDestinationFile(
-                                        VideoTrimmerEngine.getEditedVideosDir(context),
-                                        "${srcFile.nameWithoutExtension}_trim.mp4"
-                                    )
                                     isProcessing = true
                                     progress = 0f
                                     errorMsg = null
-                                    outputFile = null
+                                    outputResult = null
                                     cancelFlag.set(false)
                                     scope.launch {
                                         val res = VideoTrimmerEngine.trimVideo(
@@ -234,25 +247,26 @@ fun VideoTrimmerToolScreen(
                                             inputPath = video.path,
                                             startMs = startMs,
                                             endMs = endMs,
-                                            outputFile = dest,
+                                            outputBaseName = "${srcFile.nameWithoutExtension}_trim",
                                             onProgress = { progress = it },
                                             isCancelled = { cancelFlag.get() }
                                         )
                                         isProcessing = false
                                         when (res) {
                                             is VideoTrimmerEngine.ProcessResult.Success -> {
-                                                outputFile = res.outputFile
-                                                viewModel.refreshVideos()
+                                                outputResult = res
+                                                viewModel.reloadLibrarySilently()
                                             }
                                             is VideoTrimmerEngine.ProcessResult.Error -> errorMsg = res.message
                                             VideoTrimmerEngine.ProcessResult.Cancelled -> Unit
                                         }
                                     }
                                 },
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(
-                                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_crop),
+                                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_scissors),
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -268,9 +282,9 @@ fun VideoTrimmerToolScreen(
                 item { ToolCard { Text(err, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) } }
             }
 
-            outputFile?.let { file ->
+            outputResult?.let { res ->
                 item {
-                    SavedVideoCard(file = file, onPlayVideo = onPlayVideo)
+                    SavedVideoCard(result = res, onPlayVideo = onPlayVideo)
                 }
             }
         }
@@ -309,7 +323,7 @@ fun VideoMuteToolScreen(
     var isProcessing by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var outputFile by remember { mutableStateOf<File?>(null) }
+    var outputResult by remember { mutableStateOf<VideoTrimmerEngine.ProcessResult.Success?>(null) }
     val cancelFlag = remember { AtomicBoolean(false) }
 
     Column(
@@ -331,29 +345,39 @@ fun VideoMuteToolScreen(
         ) {
             item {
                 ToolCard {
-                    Button(
-                        onClick = { showPicker = true },
-                        enabled = !isProcessing,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_movie),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(selectedVideo?.title ?: stringResource(R.string.tools_pick_video), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    selectedVideo?.let { video ->
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "${formatDurationMs(video.duration)} · ${formatToolFileSize(video.size)} · ${video.folderName}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp
+                    val v = selectedVideo
+                    if (v == null) {
+                        Button(
+                            onClick = { showPicker = true },
+                            enabled = !isProcessing,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_movie),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.tools_pick_video), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else {
+                        SelectedVideoPreviewCard(
+                            title = v.title,
+                            subtitle = "${formatDurationMs(v.duration)} · ${formatToolFileSize(v.size)} · ${v.folderName}",
+                            path = v.path,
+                            durationMs = v.duration,
+                            isVideo = true,
+                            onChange = if (!isProcessing) ({ showPicker = true }) else null
                         )
                         Spacer(modifier = Modifier.height(14.dp))
                         if (isProcessing) {
-                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(50))
+                            )
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -368,39 +392,36 @@ fun VideoMuteToolScreen(
                         } else {
                             Button(
                                 onClick = {
-                                    val src = File(video.path)
-                                    val dest = uniqueDestinationFile(
-                                        VideoTrimmerEngine.getEditedVideosDir(context),
-                                        "${src.nameWithoutExtension}_muted.mp4"
-                                    )
+                                    val src = File(v.path)
                                     isProcessing = true
                                     progress = 0f
                                     errorMsg = null
-                                    outputFile = null
+                                    outputResult = null
                                     cancelFlag.set(false)
                                     scope.launch {
                                         val res = VideoTrimmerEngine.muteVideo(
                                             context = context,
-                                            inputPath = video.path,
-                                            outputFile = dest,
+                                            inputPath = v.path,
+                                            outputBaseName = "${src.nameWithoutExtension}_muted",
                                             onProgress = { progress = it },
                                             isCancelled = { cancelFlag.get() }
                                         )
                                         isProcessing = false
                                         when (res) {
                                             is VideoTrimmerEngine.ProcessResult.Success -> {
-                                                outputFile = res.outputFile
-                                                viewModel.refreshVideos()
+                                                outputResult = res
+                                                viewModel.reloadLibrarySilently()
                                             }
                                             is VideoTrimmerEngine.ProcessResult.Error -> errorMsg = res.message
                                             VideoTrimmerEngine.ProcessResult.Cancelled -> Unit
                                         }
                                     }
                                 },
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(
-                                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_volume),
+                                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_volume_off),
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -416,8 +437,8 @@ fun VideoMuteToolScreen(
                 item { ToolCard { Text(err, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) } }
             }
 
-            outputFile?.let { file ->
-                item { SavedVideoCard(file = file, onPlayVideo = onPlayVideo) }
+            outputResult?.let { res ->
+                item { SavedVideoCard(result = res, onPlayVideo = onPlayVideo) }
             }
         }
     }
@@ -430,7 +451,7 @@ fun VideoMuteToolScreen(
             onDismiss = { showPicker = false },
             onSingleSelected = {
                 selectedVideo = it
-                outputFile = null
+                outputResult = null
                 errorMsg = null
                 showPicker = false
             }
@@ -439,42 +460,69 @@ fun VideoMuteToolScreen(
 }
 
 @Composable
-private fun SavedVideoCard(file: File, onPlayVideo: (List<VideoItem>, Int) -> Unit) {
+private fun SavedVideoCard(
+    result: VideoTrimmerEngine.ProcessResult.Success,
+    onPlayVideo: (List<VideoItem>, Int) -> Unit
+) {
     ToolCard {
-        Text(
-            text = stringResource(R.string.tools_video_saved),
-            color = MaterialTheme.colorScheme.primary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(file.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Text(
-            text = "${formatToolFileSize(file.length())} · Movies/VidMax",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp
-        )
-        Spacer(modifier = Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ToolMediaThumbnail(
+                path = result.outputFile?.absolutePath,
+                uri = result.outputUri,
+                isVideo = true,
+                cornerRadius = 10.dp,
+                modifier = Modifier.size(width = 84.dp, height = 52.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.tools_video_saved),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = result.displayName,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${formatToolFileSize(result.sizeBytes)} · ${result.displayPath}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
         Button(
             onClick = {
-                onPlayVideo(
-                    listOf(
-                        VideoItem(
-                            id = System.currentTimeMillis(),
-                            title = file.nameWithoutExtension,
-                            path = file.absolutePath,
-                            duration = 0L,
-                            size = file.length(),
-                            width = 0,
-                            height = 0,
-                            dateAdded = System.currentTimeMillis() / 1000L,
-                            folderPath = file.parent.orEmpty(),
-                            folderName = "VidMax"
-                        )
-                    ),
-                    0
-                )
+                val playPath = result.outputFile?.absolutePath ?: result.outputUri?.toString().orEmpty()
+                if (playPath.isNotBlank()) {
+                    onPlayVideo(
+                        listOf(
+                            VideoItem(
+                                id = System.currentTimeMillis(),
+                                title = result.displayName.substringBeforeLast('.'),
+                                path = playPath,
+                                duration = 0L,
+                                size = result.sizeBytes,
+                                width = 0,
+                                height = 0,
+                                dateAdded = System.currentTimeMillis() / 1000L,
+                                folderPath = result.outputFile?.parent.orEmpty(),
+                                folderName = "VidMax"
+                            )
+                        ),
+                        0
+                    )
+                }
             },
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(
@@ -503,9 +551,13 @@ fun MediaInspectorToolScreen(
 
     var showPicker by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
+    var inspectedPath by remember { mutableStateOf<String?>(null) }
+    var inspectedUri by remember { mutableStateOf<Uri?>(null) }
     var report by remember { mutableStateOf<MediaInspectionReport?>(null) }
 
     fun runInspect(path: String?, uri: Uri?) {
+        inspectedPath = path
+        inspectedUri = uri
         isLoading = true
         report = null
         scope.launch {
@@ -556,10 +608,30 @@ fun MediaInspectorToolScreen(
             item {
                 ToolCard {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(onClick = { showPicker = true }, modifier = Modifier.weight(1f)) {
+                        Button(
+                            onClick = { showPicker = true },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_movie),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(stringResource(R.string.tools_pick_video), maxLines = 1)
                         }
-                        OutlinedButton(onClick = { filePicker.launch(arrayOf("video/*", "audio/*")) }, modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { filePicker.launch(arrayOf("video/*", "audio/*")) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_folder_open),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(stringResource(R.string.tools_browse_file), maxLines = 1)
                         }
                     }
@@ -577,10 +649,36 @@ fun MediaInspectorToolScreen(
             report?.let { r ->
                 item {
                     ToolCard {
-                        Text(r.fileName, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(modifier = Modifier.height(10.dp))
-                        InspectorRow("Size", formatToolFileSize(r.sizeBytes))
-                        InspectorRow("Duration", formatDurationMs(r.durationMs))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ToolMediaThumbnail(
+                                path = inspectedPath,
+                                uri = inspectedUri,
+                                durationMs = r.durationMs,
+                                isVideo = r.tracks.any { it.type == "Video" },
+                                cornerRadius = 10.dp,
+                                modifier = Modifier.size(width = 84.dp, height = 54.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = r.fileName,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${formatToolFileSize(r.sizeBytes)} · ${formatDurationMs(r.durationMs)}",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        Spacer(modifier = Modifier.height(8.dp))
                         InspectorRow("Bitrate", r.containerBitrate)
                         InspectorRow("Modified", r.modifiedDate)
                         InspectorRow("SHA-256", r.sha256)
@@ -590,18 +688,33 @@ fun MediaInspectorToolScreen(
 
                 items(r.tracks, key = { it.index }) { track ->
                     ToolCard {
-                        Text(
-                            text = "Track #${track.index} · ${track.type}",
-                            color = MaterialTheme.colorScheme.primary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(
+                                    when (track.type) {
+                                        "Video" -> R.drawable.ic_tabler_movie
+                                        "Audio" -> R.drawable.ic_tabler_music
+                                        else -> R.drawable.ic_tabler_file_analytics
+                                    }
+                                ),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Track #${track.index} · ${track.type}",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                         Text(
                             text = track.summary,
                             color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
+                            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
                         )
                         track.details.forEach { (k, v) ->
                             InspectorRow(k, v)
@@ -662,6 +775,7 @@ fun StorageCleanerToolScreen(
     val scope = rememberCoroutineScope()
     val allVideos by viewModel.allVideos.collectAsState()
     val allAudio by viewModel.allAudio.collectAsState()
+    val videoDurations = remember(allVideos) { allVideos.associate { it.path to it.duration } }
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Duplicates, 1 = Large
     var isScanning by remember { mutableStateOf(false) }
@@ -726,7 +840,12 @@ fun StorageCleanerToolScreen(
                     .padding(horizontal = 24.dp, vertical = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                LinearProgressIndicator(progress = { scanProgress }, modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(
+                    progress = { scanProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(50))
+                )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = stringResource(R.string.tools_cleaner_scanning, (scanProgress * 100).toInt()),
@@ -741,40 +860,14 @@ fun StorageCleanerToolScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        val dupCount = result?.duplicates?.size ?: 0
-                        val largeCount = result?.largeFiles?.size ?: 0
-                        listOf(
-                            "${stringResource(R.string.tools_cleaner_tab_dups)} ($dupCount)",
-                            "${stringResource(R.string.tools_cleaner_tab_large)} ($largeCount)"
-                        ).forEachIndexed { idx, label ->
-                            val active = idx == selectedTab
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                    .clickable { selectedTab = idx }
-                                    .padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
+                    val dupCount = result?.duplicates?.size ?: 0
+                    val largeCount = result?.largeFiles?.size ?: 0
+                    ModePillToggle(
+                        firstLabel = "${stringResource(R.string.tools_cleaner_tab_dups)} ($dupCount)",
+                        secondLabel = "${stringResource(R.string.tools_cleaner_tab_large)} ($largeCount)",
+                        selectedIndex = selectedTab,
+                        onSelect = { selectedTab = it }
+                    )
                 }
 
                 if (selectedPaths.isNotEmpty()) {
@@ -793,6 +886,7 @@ fun StorageCleanerToolScreen(
                                 )
                                 Button(
                                     onClick = { showConfirmDelete = true },
+                                    shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                                 ) {
                                     Text(stringResource(R.string.tools_delete))
@@ -824,8 +918,15 @@ fun StorageCleanerToolScreen(
                                         }
                                     }
                                 },
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_sparkles),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(stringResource(R.string.tools_cleaner_keep_one))
                             }
                         }
@@ -840,10 +941,11 @@ fun StorageCleanerToolScreen(
                                 Spacer(modifier = Modifier.height(6.dp))
                                 group.files.forEachIndexed { idx, file ->
                                     if (idx > 0) {
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                                     }
                                     CleanerFileRow(
                                         file = file,
+                                        durationMs = videoDurations[file.path] ?: 0L,
                                         checked = selectedPaths.contains(file.path),
                                         onToggle = {
                                             if (selectedPaths.contains(file.path)) selectedPaths.remove(file.path)
@@ -871,6 +973,7 @@ fun StorageCleanerToolScreen(
                             ToolCard {
                                 CleanerFileRow(
                                     file = file,
+                                    durationMs = videoDurations[file.path] ?: 0L,
                                     checked = selectedPaths.contains(file.path),
                                     onToggle = {
                                         if (selectedPaths.contains(file.path)) selectedPaths.remove(file.path)
@@ -897,8 +1000,7 @@ fun StorageCleanerToolScreen(
                         val targets = selectedPaths.mapNotNull { allCandidateMap[it] }
                         scope.launch {
                             val deleted = DuplicateAndLargeScanner.deleteMediaFiles(context, targets)
-                            viewModel.refreshVideos()
-                            viewModel.refreshAudio()
+                            viewModel.reloadLibrarySilently()
                             Toast.makeText(context, context.getString(R.string.tools_cleaner_deleted_toast, deleted), Toast.LENGTH_SHORT).show()
                             startScan()
                         }
@@ -920,6 +1022,7 @@ fun StorageCleanerToolScreen(
 @Composable
 private fun CleanerFileRow(
     file: ScannedMediaFile,
+    durationMs: Long,
     checked: Boolean,
     onToggle: () -> Unit
 ) {
@@ -927,16 +1030,43 @@ private fun CleanerFileRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onToggle)
-            .padding(vertical = 6.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Checkbox(checked = checked, onCheckedChange = { onToggle() })
+        Spacer(modifier = Modifier.width(4.dp))
+        if (file.isVideo) {
+            ToolMediaThumbnail(
+                path = file.path,
+                durationMs = durationMs,
+                isVideo = true,
+                isSelected = checked,
+                cornerRadius = 8.dp,
+                modifier = Modifier.size(width = 68.dp, height = 44.dp)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF06B6D4).copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_music),
+                    contentDescription = null,
+                    tint = Color(0xFF06B6D4),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = file.name,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -945,7 +1075,8 @@ private fun CleanerFileRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp)
             )
         }
     }

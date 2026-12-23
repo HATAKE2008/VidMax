@@ -38,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.vidmax.player.R
 import com.vidmax.player.data.model.AudioItem
 import com.vidmax.player.tools.VideoToMp3Converter
+import com.vidmax.player.tools.formatDurationMs
 import com.vidmax.player.tools.formatToolFileSize
 import com.vidmax.player.viewmodel.LibraryViewModel
 import kotlinx.coroutines.launch
@@ -75,6 +77,9 @@ fun VideoToMp3ToolScreen(
     var sourcePath by remember { mutableStateOf<String?>(null) }
     var sourceUri by remember { mutableStateOf<Uri?>(null) }
     var sourceName by remember { mutableStateOf("") }
+    var sourceDurationMs by remember { mutableLongStateOf(0L) }
+    var sourceSizeBytes by remember { mutableLongStateOf(0L) }
+    var sourceFolderName by remember { mutableStateOf("") }
     var outputName by remember { mutableStateOf("") }
     var selectedBitrate by remember { mutableIntStateOf(192) }
     var showVideoPicker by remember { mutableStateOf(false) }
@@ -82,8 +87,7 @@ fun VideoToMp3ToolScreen(
     var isConverting by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var completedFile by remember { mutableStateOf<File?>(null) }
-    var copiedDirectly by remember { mutableStateOf(false) }
+    var completedResult by remember { mutableStateOf<VideoToMp3Converter.ConvertResult.Success?>(null) }
     val cancelFlag = remember { AtomicBoolean(false) }
 
     val docPicker = rememberLauncherForActivityResult(
@@ -92,10 +96,14 @@ fun VideoToMp3ToolScreen(
         if (uri != null) {
             sourcePath = null
             sourceUri = uri
-            val name = queryDisplayName(context, uri) ?: "audio_extract"
+            val meta = queryDisplayMeta(context, uri)
+            val name = meta.first ?: "audio_extract"
             sourceName = name
+            sourceSizeBytes = meta.second
+            sourceDurationMs = 0L
+            sourceFolderName = ""
             outputName = name.substringBeforeLast('.')
-            completedFile = null
+            completedResult = null
             errorMsg = null
         }
     }
@@ -126,60 +134,67 @@ fun VideoToMp3ToolScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(
-                            onClick = { showVideoPicker = true },
-                            enabled = !isConverting,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_movie),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.tools_pick_video), maxLines = 1)
+                    if (sourceName.isBlank()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Button(
+                                onClick = { showVideoPicker = true },
+                                enabled = !isConverting,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_movie),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.tools_pick_video), maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { docPicker.launch(arrayOf("video/*", "audio/*")) },
+                                enabled = !isConverting,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_folder_open),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.tools_browse_file), maxLines = 1)
+                            }
                         }
+                    } else {
+                        val meta = listOf(
+                            if (sourceDurationMs > 0L) formatDurationMs(sourceDurationMs) else "",
+                            if (sourceSizeBytes > 0L) formatToolFileSize(sourceSizeBytes) else "",
+                            sourceFolderName
+                        ).filter { it.isNotBlank() }.joinToString(" · ")
+                        SelectedVideoPreviewCard(
+                            title = sourceName,
+                            subtitle = meta,
+                            path = sourcePath,
+                            uri = sourceUri,
+                            durationMs = sourceDurationMs,
+                            isVideo = sourcePath != null ||
+                                (sourceUri?.let { context.contentResolver.getType(it)?.startsWith("audio/") != true } ?: true),
+                            onChange = if (!isConverting) ({ showVideoPicker = true }) else null
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(
                             onClick = { docPicker.launch(arrayOf("video/*", "audio/*")) },
                             enabled = !isConverting,
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(
                                 imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_folder_open),
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(stringResource(R.string.tools_browse_file), maxLines = 1)
-                        }
-                    }
-
-                    if (sourceName.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_movie),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = sourceName,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
                 }
@@ -194,6 +209,7 @@ fun VideoToMp3ToolScreen(
                             label = { Text(stringResource(R.string.tools_mp3_output_name)) },
                             suffix = { Text(".mp3") },
                             singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
                             enabled = !isConverting,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -220,7 +236,7 @@ fun VideoToMp3ToolScreen(
                                             else MaterialTheme.colorScheme.surfaceContainerHigh
                                         )
                                         .clickable(enabled = !isConverting) { selectedBitrate = br }
-                                        .padding(vertical = 8.dp),
+                                        .padding(vertical = 9.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
@@ -237,7 +253,9 @@ fun VideoToMp3ToolScreen(
                         if (isConverting) {
                             LinearProgressIndicator(
                                 progress = { progress },
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(50))
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Row(
@@ -260,7 +278,7 @@ fun VideoToMp3ToolScreen(
                                     isConverting = true
                                     progress = 0f
                                     errorMsg = null
-                                    completedFile = null
+                                    completedResult = null
                                     cancelFlag.set(false)
                                     scope.launch {
                                         val res = VideoToMp3Converter.convert(
@@ -275,19 +293,19 @@ fun VideoToMp3ToolScreen(
                                         isConverting = false
                                         when (res) {
                                             is VideoToMp3Converter.ConvertResult.Success -> {
-                                                completedFile = res.outputFile
-                                                copiedDirectly = res.copiedDirectly
-                                                viewModel.refreshAudio()
+                                                completedResult = res
+                                                viewModel.reloadLibrarySilently()
                                             }
                                             is VideoToMp3Converter.ConvertResult.Error -> errorMsg = res.message
                                             VideoToMp3Converter.ConvertResult.Cancelled -> Unit
                                         }
                                     }
                                 },
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(
-                                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_music),
+                                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_file_music),
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -307,48 +325,73 @@ fun VideoToMp3ToolScreen(
                 }
             }
 
-            completedFile?.let { file ->
+            completedResult?.let { res ->
                 item {
                     ToolCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_file_music),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.tools_mp3_done),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = res.displayName,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                         Text(
-                            text = stringResource(R.string.tools_mp3_done),
-                            color = MaterialTheme.colorScheme.primary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = file.name,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "${formatToolFileSize(file.length())} · Music/VidMax MP3" +
-                                if (copiedDirectly) " (Direct copy)" else " (${selectedBitrate} kbps CBR)",
+                            text = "${formatToolFileSize(res.sizeBytes)} · ${res.displayPath}" +
+                                if (res.copiedDirectly) " (Direct copy)" else " (${selectedBitrate} kbps CBR)",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
-                            modifier = Modifier.padding(top = 2.dp)
+                            modifier = Modifier.padding(top = 8.dp)
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             Button(
                                 onClick = {
-                                    onPlayAudio(
-                                        listOf(
-                                            AudioItem(
-                                                id = System.currentTimeMillis(),
-                                                title = file.nameWithoutExtension,
-                                                artist = "VidMax MP3",
-                                                path = file.absolutePath,
-                                                duration = 0L,
-                                                size = file.length(),
-                                                dateAdded = System.currentTimeMillis() / 1000L
-                                            )
-                                        ),
-                                        0
-                                    )
+                                    val playPath = res.outputFile?.absolutePath
+                                        ?: res.outputUri?.toString().orEmpty()
+                                    if (playPath.isNotBlank()) {
+                                        onPlayAudio(
+                                            listOf(
+                                                AudioItem(
+                                                    id = System.currentTimeMillis(),
+                                                    title = res.displayName.substringBeforeLast('.'),
+                                                    artist = "VidMax MP3",
+                                                    path = playPath,
+                                                    duration = sourceDurationMs,
+                                                    size = res.sizeBytes,
+                                                    dateAdded = System.currentTimeMillis() / 1000L
+                                                )
+                                            ),
+                                            0
+                                        )
+                                    }
                                 },
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
@@ -360,7 +403,8 @@ fun VideoToMp3ToolScreen(
                                 Text(stringResource(R.string.tools_play))
                             }
                             OutlinedButton(
-                                onClick = { shareAudioViaMediaStore(context, file) },
+                                onClick = { shareAudioResult(context, res) },
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
@@ -389,8 +433,11 @@ fun VideoToMp3ToolScreen(
                 sourceUri = null
                 val name = File(video.path).name
                 sourceName = name
+                sourceDurationMs = video.duration
+                sourceSizeBytes = video.size
+                sourceFolderName = video.folderName
                 outputName = name.substringBeforeLast('.')
-                completedFile = null
+                completedResult = null
                 errorMsg = null
                 showVideoPicker = false
             }
@@ -398,32 +445,44 @@ fun VideoToMp3ToolScreen(
     }
 }
 
-private fun queryDisplayName(context: Context, uri: Uri): String? {
-    return runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) {
-                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0 && !c.isNull(idx)) return@runCatching c.getString(idx)
-            }
-            null
-        }
-    }.getOrNull()
-}
-
-private fun shareAudioViaMediaStore(context: Context, file: File) {
-    val contentUri = runCatching {
+private fun queryDisplayMeta(context: Context, uri: Uri): Pair<String?, Long> {
+    var name: String? = null
+    var size = 0L
+    runCatching {
         context.contentResolver.query(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            arrayOf(MediaStore.Audio.Media._ID),
-            "${MediaStore.MediaColumns.DATA} = ?",
-            arrayOf(file.absolutePath),
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+            null,
+            null,
             null
         )?.use { c ->
             if (c.moveToFirst()) {
-                ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.getLong(0))
-            } else null
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && !c.isNull(idx)) name = c.getString(idx)
+                val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                if (sizeIdx >= 0 && !c.isNull(sizeIdx)) size = c.getLong(sizeIdx).coerceAtLeast(0L)
+            }
         }
-    }.getOrNull()
+    }
+    return name to size
+}
+
+private fun shareAudioResult(context: Context, res: VideoToMp3Converter.ConvertResult.Success) {
+    val contentUri = res.outputUri ?: res.outputFile?.let { file ->
+        runCatching {
+            context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Audio.Media._ID),
+                "${MediaStore.MediaColumns.DATA} = ?",
+                arrayOf(file.absolutePath),
+                null
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.getLong(0))
+                } else null
+            }
+        }.getOrNull()
+    }
 
     if (contentUri != null) {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -431,8 +490,8 @@ private fun shareAudioViaMediaStore(context: Context, file: File) {
             putExtra(Intent.EXTRA_STREAM, contentUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(shareIntent, file.name))
+        context.startActivity(Intent.createChooser(shareIntent, res.displayName))
     } else {
-        Toast.makeText(context, file.absolutePath, Toast.LENGTH_LONG).show()
+        Toast.makeText(context, res.displayPath, Toast.LENGTH_LONG).show()
     }
 }

@@ -1,12 +1,15 @@
 package com.vidmax.player.tools
 
+import android.content.ContentValues
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
 import de.sciss.jump3r.mp3.BitStream
 import de.sciss.jump3r.mp3.GainAnalysis
 import de.sciss.jump3r.mp3.GetAudio
@@ -26,11 +29,14 @@ import de.sciss.jump3r.mp3.Version
 import de.sciss.jump3r.mpg.Common
 import de.sciss.jump3r.mpg.Interface
 import de.sciss.jump3r.mpg.MPGLib
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -38,25 +44,39 @@ import java.nio.ByteOrder
  * Converts video or audio files to real CBR MP3 files using Android MediaExtractor +
  * MediaCodec for decoding and the open-source pure-Java LAME encoder (`de.sciss:jump3r`).
  *
+ * On Android 10+ (API 29+), writes directly into public `MediaStore.Audio.Media`
+ * (`Music/VidMax MP3/`) so the MP3 is immediately visible in File Managers and playable
+ * by any music app even without All Files Access.
+ *
  * Uses `de.sciss.jump3r.mp3.Lame` directly (bypassing `lowlevel.LameEncoder`, which
  * depends on `javax.sound` APIs unavailable on Android).
  */
 object VideoToMp3Converter {
 
     sealed class ConvertResult {
-        data class Success(val outputFile: File, val copiedDirectly: Boolean) : ConvertResult()
+        data class Success(
+            val outputFile: File?,
+            val outputUri: Uri?,
+            val displayName: String,
+            val displayPath: String,
+            val sizeBytes: Long,
+            val copiedDirectly: Boolean
+        ) : ConvertResult()
         data class Error(val message: String) : ConvertResult()
         data object Cancelled : ConvertResult()
     }
 
-    fun getOutputDir(context: Context): File {
+    private fun getLegacyOutputDir(context: Context): File {
         val publicMusic = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
         val dir = File(publicMusic, "VidMax MP3")
         if (!dir.exists()) dir.mkdirs()
         return if (dir.exists() && dir.canWrite()) {
             dir
         } else {
-            val fallback = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir, "VidMax MP3")
+            val fallback = File(
+                context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir,
+                "VidMax MP3"
+            )
             if (!fallback.exists()) fallback.mkdirs()
             fallback
         }
@@ -73,7 +93,8 @@ object VideoToMp3Converter {
     ): ConvertResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         val extractor = MediaExtractor()
-        var outFile: File? = null
+        var legacyOutFile: File? = null
+        var mediaStoreUri: Uri? = null
         var succeeded = false
         var copiedDirectly = false
 
@@ -108,45 +129,149 @@ object VideoToMp3Converter {
             val cleanBase = sanitizeFileName(
                 outputBaseName.removeSuffix(".mp3").removeSuffix(".MP3").ifBlank { "extracted_audio" }
             )
-            val destination = uniqueDestinationFile(getOutputDir(appContext), "$cleanBase.mp3")
-            outFile = destination
-
             extractor.selectTrack(audioTrackIndex)
 
-            if (mime.equals("audio/mpeg", ignoreCase = true)) {
-                copiedDirectly = true
-                val ok = copyMp3TrackDirectly(extractor, destination, durationUs, onProgress, isCancelled)
-                if (!ok) {
-                    runCatching { destination.delete() }
-                    return@withContext ConvertResult.Cancelled
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = appContext.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.Audio.Media.DISPLAY_NAME, "$cleanBase.mp3")
+                    put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
+                    put(MediaStore.Audio.Media.TITLE, cleanBase)
+                    put(MediaStore.Audio.Media.ARTIST, "VidMax MP3")
+                    put(MediaStore.Audio.Media.IS_MUSIC, 1)
+                    put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/VidMax MP3/")
+                    put(MediaStore.Audio.Media.IS_PENDING, 1)
                 }
-            } else {
-                val ok = decodeAndEncodeWithLame(
-                    extractor = extractor,
-                    inputFormat = trackFormat,
-                    mime = mime,
-                    durationUs = durationUs,
-                    title = cleanBase,
-                    bitrateKbps = bitrateKbps,
-                    destination = destination,
-                    onProgress = onProgress,
-                    isCancelled = isCancelled
-                )
-                if (!ok) {
-                    runCatching { destination.delete() }
-                    return@withContext ConvertResult.Cancelled
-                }
-            }
+                val inserted = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return@withContext ConvertResult.Error("Failed to create audio file in Music/VidMax MP3")
+                mediaStoreUri = inserted
 
-            MediaScannerConnection.scanFile(
-                appContext,
-                arrayOf(destination.absolutePath),
-                arrayOf("audio/mpeg"),
-                null
-            )
-            succeeded = true
-            onProgress(1f)
-            ConvertResult.Success(destination, copiedDirectly)
+                val outStream = resolver.openOutputStream(inserted, "w")
+                    ?: return@withContext ConvertResult.Error("Cannot open output stream for MP3")
+
+                val ok = if (mime.equals("audio/mpeg", ignoreCase = true)) {
+                    copiedDirectly = true
+                    copyMp3TrackDirectly(extractor, outStream, durationUs, onProgress, isCancelled)
+                } else {
+                    decodeAndEncodeWithLame(
+                        extractor = extractor,
+                        inputFormat = trackFormat,
+                        mime = mime,
+                        durationUs = durationUs,
+                        title = cleanBase,
+                        bitrateKbps = bitrateKbps,
+                        outputStream = outStream,
+                        onProgress = onProgress,
+                        isCancelled = isCancelled
+                    )
+                }
+                if (!ok) {
+                    return@withContext ConvertResult.Cancelled
+                }
+
+                val publishValues = ContentValues().apply {
+                    put(MediaStore.Audio.Media.IS_PENDING, 0)
+                }
+                resolver.update(inserted, publishValues, null, null)
+
+                var resolvedPath: String? = null
+                var finalDisplayName = "$cleanBase.mp3"
+                var finalSize = 0L
+                runCatching {
+                    resolver.query(
+                        inserted,
+                        arrayOf(
+                            MediaStore.Audio.Media.DATA,
+                            MediaStore.Audio.Media.DISPLAY_NAME,
+                            MediaStore.Audio.Media.SIZE
+                        ),
+                        null,
+                        null,
+                        null
+                    )?.use { c ->
+                        if (c.moveToFirst()) {
+                            val dataIdx = c.getColumnIndex(MediaStore.Audio.Media.DATA)
+                            val nameIdx = c.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                            val sizeIdx = c.getColumnIndex(MediaStore.Audio.Media.SIZE)
+                            if (dataIdx >= 0 && !c.isNull(dataIdx)) resolvedPath = c.getString(dataIdx)
+                            if (nameIdx >= 0 && !c.isNull(nameIdx)) finalDisplayName = c.getString(nameIdx)
+                            if (sizeIdx >= 0 && !c.isNull(sizeIdx)) finalSize = c.getLong(sizeIdx)
+                        }
+                    }
+                }
+
+                val outputFile = resolvedPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+                if (finalSize <= 0L && outputFile != null) {
+                    finalSize = runCatching { outputFile.length() }.getOrDefault(0L)
+                }
+                if (outputFile != null) {
+                    val scanDone = CompletableDeferred<Unit>()
+                    runCatching {
+                        MediaScannerConnection.scanFile(
+                            appContext,
+                            arrayOf(outputFile.absolutePath),
+                            arrayOf("audio/mpeg")
+                        ) { _, _ -> scanDone.complete(Unit) }
+                    }.onFailure { scanDone.complete(Unit) }
+                    withTimeoutOrNull(1500L) { scanDone.await() }
+                }
+
+                succeeded = true
+                onProgress(1f)
+                ConvertResult.Success(
+                    outputFile = outputFile,
+                    outputUri = inserted,
+                    displayName = finalDisplayName,
+                    displayPath = "Music/VidMax MP3/$finalDisplayName",
+                    sizeBytes = finalSize,
+                    copiedDirectly = copiedDirectly
+                )
+            } else {
+                val destination = uniqueDestinationFile(getLegacyOutputDir(appContext), "$cleanBase.mp3")
+                legacyOutFile = destination
+                val outStream = FileOutputStream(destination)
+
+                val ok = if (mime.equals("audio/mpeg", ignoreCase = true)) {
+                    copiedDirectly = true
+                    copyMp3TrackDirectly(extractor, outStream, durationUs, onProgress, isCancelled)
+                } else {
+                    decodeAndEncodeWithLame(
+                        extractor = extractor,
+                        inputFormat = trackFormat,
+                        mime = mime,
+                        durationUs = durationUs,
+                        title = cleanBase,
+                        bitrateKbps = bitrateKbps,
+                        outputStream = outStream,
+                        onProgress = onProgress,
+                        isCancelled = isCancelled
+                    )
+                }
+                if (!ok) {
+                    return@withContext ConvertResult.Cancelled
+                }
+
+                val scannedUriDeferred = CompletableDeferred<Uri?>()
+                runCatching {
+                    MediaScannerConnection.scanFile(
+                        appContext,
+                        arrayOf(destination.absolutePath),
+                        arrayOf("audio/mpeg")
+                    ) { _, uri -> scannedUriDeferred.complete(uri) }
+                }.onFailure { scannedUriDeferred.complete(null) }
+                val scannedUri = withTimeoutOrNull(2500L) { scannedUriDeferred.await() }
+
+                succeeded = true
+                onProgress(1f)
+                ConvertResult.Success(
+                    outputFile = destination,
+                    outputUri = scannedUri,
+                    displayName = destination.name,
+                    displayPath = "Music/VidMax MP3/${destination.name}",
+                    sizeBytes = destination.length(),
+                    copiedDirectly = copiedDirectly
+                )
+            }
         } catch (e: Exception) {
             if (isCancelled()) {
                 ConvertResult.Cancelled
@@ -155,7 +280,10 @@ object VideoToMp3Converter {
             }
         } finally {
             if (!succeeded) {
-                runCatching { outFile?.delete() }
+                runCatching { legacyOutFile?.delete() }
+                mediaStoreUri?.let { uri ->
+                    runCatching { appContext.contentResolver.delete(uri, null, null) }
+                }
             }
             runCatching { extractor.release() }
         }
@@ -163,7 +291,7 @@ object VideoToMp3Converter {
 
     private fun copyMp3TrackDirectly(
         extractor: MediaExtractor,
-        destination: File,
+        outputStream: OutputStream,
         durationUs: Long,
         onProgress: (Float) -> Unit,
         isCancelled: () -> Boolean
@@ -171,7 +299,7 @@ object VideoToMp3Converter {
         val readBuf = ByteBuffer.allocate(256 * 1024)
         val scratch = ByteArray(256 * 1024)
         var lastEmit = 0L
-        BufferedOutputStream(FileOutputStream(destination), 64 * 1024).use { bos ->
+        BufferedOutputStream(outputStream, 64 * 1024).use { bos ->
             while (true) {
                 if (isCancelled()) return false
                 readBuf.clear()
@@ -200,7 +328,7 @@ object VideoToMp3Converter {
         durationUs: Long,
         title: String,
         bitrateKbps: Int,
-        destination: File,
+        outputStream: OutputStream,
         onProgress: (Float) -> Unit,
         isCancelled: () -> Boolean
     ): Boolean {
@@ -224,7 +352,7 @@ object VideoToMp3Converter {
             codec.configure(inputFormat, null, null, 0)
             codec.start()
 
-            BufferedOutputStream(FileOutputStream(destination), 64 * 1024).use { bos ->
+            BufferedOutputStream(outputStream, 64 * 1024).use { bos ->
                 val bufferInfo = MediaCodec.BufferInfo()
                 var sawInputEos = false
                 var sawOutputEos = false
@@ -279,8 +407,10 @@ object VideoToMp3Converter {
                             if (bufferInfo.size > 0) {
                                 // Wait until first decoded frame so HE-AAC / SBR output format is final.
                                 ensureLameInitialized()
+                                val activeLame = lame
+                                val activeGfp = gfp
                                 val outBuf = codec.getOutputBuffer(outIdx)
-                                if (outBuf != null) {
+                                if (outBuf != null && activeLame != null && activeGfp != null) {
                                     outBuf.position(bufferInfo.offset)
                                     outBuf.limit(bufferInfo.offset + bufferInfo.size)
                                     val shorts = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
@@ -300,7 +430,7 @@ object VideoToMp3Converter {
                                             for (i in 0 until frames) {
                                                 leftBuf[i] = shortPcmBuf[i * inputChannels].toInt() shl 16
                                             }
-                                            val encoded = lame!!.lame_encode_buffer_int(gfp!!, leftBuf, leftBuf, frames, mp3Buf, 0, mp3Buf.size)
+                                            val encoded = activeLame.lame_encode_buffer_int(activeGfp, leftBuf, leftBuf, frames, mp3Buf, 0, mp3Buf.size)
                                             if (encoded > 0) bos.write(mp3Buf, 0, encoded)
                                         } else {
                                             for (i in 0 until frames) {
@@ -308,7 +438,7 @@ object VideoToMp3Converter {
                                                 leftBuf[i] = shortPcmBuf[base].toInt() shl 16
                                                 rightBuf[i] = shortPcmBuf[base + 1].toInt() shl 16
                                             }
-                                            val encoded = lame!!.lame_encode_buffer_int(gfp!!, leftBuf, rightBuf, frames, mp3Buf, 0, mp3Buf.size)
+                                            val encoded = activeLame.lame_encode_buffer_int(activeGfp, leftBuf, rightBuf, frames, mp3Buf, 0, mp3Buf.size)
                                             if (encoded > 0) bos.write(mp3Buf, 0, encoded)
                                         }
                                     }
@@ -337,8 +467,10 @@ object VideoToMp3Converter {
             }
             return true
         } finally {
-            if (lame != null && gfp != null) {
-                runCatching { lame!!.lame_close(gfp!!) }
+            val activeLame = lame
+            val activeGfp = gfp
+            if (activeLame != null && activeGfp != null) {
+                runCatching { activeLame.lame_close(activeGfp) }
             }
             runCatching { codec.stop() }
             runCatching { codec.release() }
