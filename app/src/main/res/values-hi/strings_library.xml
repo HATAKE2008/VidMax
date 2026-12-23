@@ -238,4 +238,53 @@
     <string name="main_tab_online">ऑनलाइन</string>
     <string name="main_tab_tools">टूल्स</string>
     <string name="main_default_artist">वाइब संगीत</string>
+
+    <!-- HomeScreen Smart Filters, Actions & Vault Quick Hide -->
+    <string name="home_filter_all">सभी</string>
+    <string name="home_filter_favorites">पसंदीदा</string>
+    <string name="home_filter_new">नए</string>
+    <string name="home_filter_hd">HD / 4K</string>
+    <string name="home_filter_unwatched">अनदेखे</string>
+    <string name="home_filter_large">बड़े</string>
+    <string name="home_shuffle">शफ़ल</string>
+    <string name="home_filter_empty_title">इस फ़िल्टर में कोई वीडियो नहीं है</string>
+    <string name="home_filter_empty_subtitle">सभी वीडियो देखने के लिए फ़िल्टर बदलें।</string>
+    <string name="home_filter_show_all">सभी दिखाएँ</string>
+    <string name="home_badge_new">नया</string>
+    <string name="home_time_left">%1$s शेष</string>
+
+    <string name="home_action_copy">कॉपी</string>
+    <string name="home_action_move">मूव</string>
+    <string name="home_action_rename">नाम बदलें</string>
+    <string name="home_action_playlist">प्लेलिस्ट</string>
+    <string name="home_action_vault">वॉल्ट</string>
+    <string name="home_action_delete">हटाएँ</string>
+
+    <string name="home_menu_hide_vault">प्राइवेट वॉल्ट में छिपाएँ</string>
+    <string name="home_menu_send_localsend">LocalSend से भेजें</string>
+    <string name="home_menu_convert_mp3">MP3 में बदलें</string>
+    <string name="home_menu_trim_video">वीडियो ट्रिम करें</string>
+    <string name="home_menu_add_favorites">पसंदीदा में जोड़ें</string>
+    <string name="home_menu_remove_favorites">पसंदीदा से हटाएँ</string>
+
+    <string name="home_toast_added_favorites">पसंदीदा में जोड़ा गया</string>
+    <string name="home_toast_removed_favorites">पसंदीदा से हटाया गया</string>
+
+    <string name="home_vault_dialog_title">प्राइवेट वॉल्ट में छिपाएँ</string>
+    <string name="home_vault_dialog_desc">%1$d वीडियो को डिवाइस से सुरक्षित छिपाने के लिए वॉल्ट पिन दर्ज करें।</string>
+    <string name="home_vault_setup_desc">%1$d वीडियो को सुरक्षित छिपाने के लिए 4–6 अंकों का वॉल्ट पिन बनाएँ।</string>
+    <string name="home_vault_pin_label">वॉल्ट पिन (4–6 अंक)</string>
+    <string name="home_vault_confirm_pin_label">पिन की पुष्टि करें</string>
+    <string name="home_vault_hiding">प्राइवेट वॉल्ट में ले जा रहे हैं…</string>
+    <string name="home_vault_hide_btn">छिपाएँ</string>
+
+    <string name="home_stats_folders_videos">%1$d फ़ोल्डर • %2$d वीडियो</string>
+    <plurals name="home_stats_playlists">
+        <item quantity="one">%1$d प्लेलिस्ट</item>
+        <item quantity="other">%1$d प्लेलिस्ट</item>
+    </plurals>
+
+    <string name="recent_header_count">हाल ही में चलाए गए (%1$d)</string>
+    <string name="recent_play_all">सभी चलाएँ</string>
+    <string name="recent_clear_btn">साफ़ करें</string>
 </resources>

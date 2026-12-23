@@ -10,10 +10,13 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -22,7 +25,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -43,7 +48,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.pluralStringResource
@@ -52,6 +60,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
+import com.bumptech.glide.integration.compose.GlideImage
+import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.vidmax.player.R
 import com.vidmax.player.data.model.VideoItem
 import com.vidmax.player.ui.components.AddToPlaylistDialog
@@ -99,7 +110,11 @@ fun VideoActionMenuHost(
     video: VideoItem?,
     onPlay: (VideoItem) -> Unit,
     onDeleteRequest: (VideoItem) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onHideToVault: ((VideoItem) -> Unit)? = null,
+    onSendViaLocalSend: ((VideoItem) -> Unit)? = null,
+    onConvertToMp3: ((VideoItem) -> Unit)? = null,
+    onTrimVideo: ((VideoItem) -> Unit)? = null,
 ) {
   if (video == null) return
   val context = LocalContext.current
@@ -271,7 +286,11 @@ fun VideoActionMenuHost(
         },
         onDetails = { showDetails = true },
         onDelete = { showDeleteConfirm = true },
-        onDismiss = onDismiss)
+        onDismiss = onDismiss,
+        onHideToVault = onHideToVault?.let { cb -> { onDismiss(); cb(video) } },
+        onSendViaLocalSend = onSendViaLocalSend?.let { cb -> { onDismiss(); cb(video) } },
+        onConvertToMp3 = onConvertToMp3?.let { cb -> { onDismiss(); cb(video) } },
+        onTrimVideo = onTrimVideo?.let { cb -> { onDismiss(); cb(video) } })
   }
 
   if (moveOpen) {
@@ -423,7 +442,7 @@ fun VideoActionMenuHost(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalGlideComposeApi::class)
 @Composable
 fun VideoActionSheet(
     video: VideoItem,
@@ -436,20 +455,76 @@ fun VideoActionSheet(
     onMove: () -> Unit,
     onDetails: () -> Unit,
     onDelete: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onHideToVault: (() -> Unit)? = null,
+    onSendViaLocalSend: (() -> Unit)? = null,
+    onConvertToMp3: (() -> Unit)? = null,
+    onTrimVideo: (() -> Unit)? = null,
 ) {
   ModalBottomSheet(onDismissRequest = onDismiss) {
     Column(
         modifier =
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 32.dp)) {
-          Text(
-              text = video.title,
-              color = MaterialTheme.colorScheme.onSurface,
-              fontSize = 16.sp,
-              fontWeight = FontWeight.Bold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp)
+                .padding(bottom = 32.dp)) {
+          Row(
+              modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 16.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(width = 64.dp, height = 40.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+              GlideImage(
+                  model = File(video.path),
+                  contentDescription = null,
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier.fillMaxSize()) { requestBuilder ->
+                requestBuilder
+                    .diskCacheStrategy(DiskCacheStrategy.ALL)
+                    .override(200)
+              }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                  text = video.title,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  fontSize = 15.sp,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis)
+              val durationLabel = remember(video.duration) {
+                val totalSec = video.duration / 1000L
+                val h = totalSec / 3600L
+                val m = (totalSec % 3600L) / 60L
+                val s = totalSec % 60L
+                if (h > 0) String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s)
+                else String.format(java.util.Locale.US, "%02d:%02d", m, s)
+              }
+              val sizeLabel = remember(video.size) {
+                when {
+                  video.size >= 1_073_741_824L -> "%.1f GB".format(video.size / 1_073_741_824.0)
+                  video.size >= 1_048_576L -> "%.1f MB".format(video.size / 1_048_576.0)
+                  video.size >= 1_024L -> "%d KB".format(video.size / 1_024)
+                  else -> "${video.size} B"
+                }
+              }
+              Text(
+                  text = stringResource(R.string.home_meta_format, durationLabel, sizeLabel),
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  fontSize = 12.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis)
+            }
+          }
+          HorizontalDivider(
+              color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+
           val playLabel = stringResource(R.string.vam_menu_play)
           val renameLabel = stringResource(R.string.vam_menu_rename)
           val shareLabel = stringResource(R.string.vam_menu_share)
@@ -459,27 +534,49 @@ fun VideoActionSheet(
           val detailsLabel = stringResource(R.string.vam_menu_details)
           val deleteLabel = stringResource(R.string.vam_menu_delete)
           val trashIcon = ImageVector.vectorResource(R.drawable.ic_tabler_trash)
-          val actions =
-              listOf(
-                  Triple<ImageVector, String, () -> Unit>(
-                      Icons.Filled.PlayArrow, playLabel, onPlay),
-                  Triple<ImageVector, String, () -> Unit>(
-                      ImageVector.vectorResource(R.drawable.ic_tabler_pencil), renameLabel, onRename),
-                  Triple<ImageVector, String, () -> Unit>(
-                      ImageVector.vectorResource(R.drawable.ic_tabler_share), shareLabel, onShare),
-                  Triple<ImageVector, String, () -> Unit>(
-                      if (isFavorite) ImageVector.vectorResource(R.drawable.ic_tabler_heart_filled)
-                      else ImageVector.vectorResource(R.drawable.ic_tabler_heart),
-                      favLabel,
-                      onToggleFavorite),
-                  Triple<ImageVector, String, () -> Unit>(
-                      ImageVector.vectorResource(R.drawable.ic_tabler_playlist_add), addPlaylistLabel, onAddToPlaylist),
-                  Triple<ImageVector, String, () -> Unit>(
-                      ImageVector.vectorResource(R.drawable.ic_tabler_folder_symlink), moveLabel, onMove),
-                  Triple<ImageVector, String, () -> Unit>(
-                      ImageVector.vectorResource(R.drawable.ic_tabler_info_circle), detailsLabel, onDetails),
-                  Triple<ImageVector, String, () -> Unit>(
-                      trashIcon, deleteLabel, onDelete))
+          val actions = buildList {
+            add(Triple(Icons.Filled.PlayArrow, playLabel, onPlay))
+            add(Triple(ImageVector.vectorResource(R.drawable.ic_tabler_pencil), renameLabel, onRename))
+            add(Triple(ImageVector.vectorResource(R.drawable.ic_tabler_share), shareLabel, onShare))
+            add(
+                Triple(
+                    if (isFavorite) ImageVector.vectorResource(R.drawable.ic_tabler_heart_filled)
+                    else ImageVector.vectorResource(R.drawable.ic_tabler_heart),
+                    favLabel,
+                    onToggleFavorite))
+            add(Triple(ImageVector.vectorResource(R.drawable.ic_tabler_playlist_add), addPlaylistLabel, onAddToPlaylist))
+            add(Triple(ImageVector.vectorResource(R.drawable.ic_tabler_folder_symlink), moveLabel, onMove))
+            if (onHideToVault != null) {
+              add(
+                  Triple(
+                      ImageVector.vectorResource(R.drawable.ic_tabler_shield_lock),
+                      stringResource(R.string.home_menu_hide_vault),
+                      onHideToVault))
+            }
+            if (onSendViaLocalSend != null) {
+              add(
+                  Triple(
+                      ImageVector.vectorResource(R.drawable.ic_tabler_send),
+                      stringResource(R.string.home_menu_send_localsend),
+                      onSendViaLocalSend))
+            }
+            if (onConvertToMp3 != null) {
+              add(
+                  Triple(
+                      ImageVector.vectorResource(R.drawable.ic_tabler_file_music),
+                      stringResource(R.string.home_menu_convert_mp3),
+                      onConvertToMp3))
+            }
+            if (onTrimVideo != null) {
+              add(
+                  Triple(
+                      ImageVector.vectorResource(R.drawable.ic_tabler_scissors),
+                      stringResource(R.string.home_menu_trim_video),
+                      onTrimVideo))
+            }
+            add(Triple(ImageVector.vectorResource(R.drawable.ic_tabler_info_circle), detailsLabel, onDetails))
+            add(Triple(trashIcon, deleteLabel, onDelete))
+          }
           actions.forEach { (icon, label, action) ->
             val isDestructive = icon == trashIcon
             if (isDestructive) {
@@ -509,7 +606,7 @@ fun VideoActionSheet(
                     ListItemDefaults.colors(
                         containerColor =
                             if (isDestructive) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.15f)
-                            else androidx.compose.ui.graphics.Color.Transparent),
+                            else Color.Transparent),
                 modifier = Modifier.clickable { action() })
           }
           Spacer(modifier = Modifier.height(8.dp))

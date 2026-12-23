@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +37,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -79,6 +82,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.load.engine.DiskCacheStrategy
@@ -94,6 +99,7 @@ import com.vidmax.player.ui.components.DialogCancelButton
 import com.vidmax.player.ui.components.DialogConfirmButton
 import com.vidmax.player.ui.components.DialogHeaderBadge
 import com.vidmax.player.ui.components.SelectionBottomBar
+import com.vidmax.player.ui.screen.tools.VaultQuickHideHost
 import com.vidmax.player.ui.selection.VideoSelection
 import com.vidmax.player.viewmodel.LibraryViewModel
 import com.vidmax.player.viewmodel.RenameConsentRequiredException
@@ -115,16 +121,65 @@ enum class HomeContentMode {
   PLAYLISTS
 }
 
+enum class HomeVideoFilter {
+  ALL,
+  FAVORITES,
+  NEW,
+  HD_4K,
+  UNWATCHED,
+  LARGE
+}
+
+private fun normalizeAddedMs(dateAdded: Long): Long =
+    if (dateAdded > 10_000_000_000L) dateAdded else dateAdded * 1000L
+
+private fun isVideoNew(video: VideoItem, nowMs: Long, watchedMs: Long): Boolean {
+  if (video.dateAdded <= 0L || watchedMs > 0L) return false
+  val addedMs = normalizeAddedMs(video.dateAdded)
+  return nowMs - addedMs in 0L..(48L * 3_600_000L)
+}
+
+private fun watchedFraction(video: VideoItem, prefs: SharedPreferences): Float {
+  if (video.duration <= 0L) return 0f
+  val watchedMs = prefs.getLong("resume_pos_${video.path}", 0L)
+  if (watchedMs <= 0L) return 0f
+  return (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
+}
+
+private fun resolutionBadgeColors(resolution: String, primary: Color, onSurfaceVariant: Color): Pair<Color, Color> {
+  return when {
+    resolution.contains("4K", ignoreCase = true) || resolution.contains("2160") ->
+        Color(0xFFF59E0B).copy(alpha = 0.18f) to Color(0xFFF59E0B)
+    resolution.contains("2K", ignoreCase = true) || resolution.contains("1440") || resolution.contains("1080") ->
+        primary.copy(alpha = 0.16f) to primary
+    resolution.contains("720") ->
+        Color(0xFF06B6D4).copy(alpha = 0.16f) to Color(0xFF06B6D4)
+    else ->
+        onSurfaceVariant.copy(alpha = 0.14f) to onSurfaceVariant
+  }
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     viewModel: LibraryViewModel,
     onVideoClick: (List<VideoItem>, Int) -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    onOpenTool: (ToolLaunchRequest) -> Unit = {}
 ) {
   val context = LocalContext.current
   val prefs: SharedPreferences = remember {
     context.getSharedPreferences("vidmax_settings", Context.MODE_PRIVATE)
+  }
+
+  val hostActivity = remember(context) { context as? ComponentActivity }
+  var resumeTick by remember { mutableIntStateOf(0) }
+  DisposableEffect(hostActivity) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+    }
+    hostActivity?.lifecycle?.addObserver(observer)
+    onDispose { hostActivity?.lifecycle?.removeObserver(observer) }
   }
 
   val videos by viewModel.filteredVideos.collectAsState()
@@ -132,6 +187,9 @@ fun HomeScreen(
   val isLoading by viewModel.isLoading.collectAsState()
   val hasPermission by viewModel.hasPermission.collectAsState()
   val libraryError by viewModel.libraryError.collectAsState()
+  val favoriteVideoPaths by viewModel.favoriteVideoPaths.collectAsState()
+  val recentVideos by viewModel.recentVideos.collectAsState()
+  val videoPlaylists by viewModel.videoPlaylists.collectAsState()
 
   val recentVideoPath by viewModel.recentVideoPath.collectAsState()
 
@@ -151,11 +209,39 @@ fun HomeScreen(
   var pickerBusy by remember { mutableStateOf(false) }
   var pickerError by remember { mutableStateOf<String?>(null) }
   var detailsVideo by remember { mutableStateOf<VideoItem?>(null) }
+  var actionMenuVideo by remember { mutableStateOf<VideoItem?>(null) }
+  var vaultHideTargets by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
   var topOverflowOpen by remember { mutableStateOf(false) }
   val openedVideoPlaylist by viewModel.openedVideoPlaylist.collectAsState()
   var isVideoSearchOpen by rememberSaveable { mutableStateOf(false) }
   var folderSearchPath by rememberSaveable { mutableStateOf<String?>(null) }
   var isPlaylistSearchOpen by rememberSaveable { mutableStateOf(false) }
+  var activeFilter by rememberSaveable { mutableStateOf(HomeVideoFilter.ALL) }
+
+  val nowMs = remember(resumeTick, videos.size) { System.currentTimeMillis() }
+  val recentPathSet = remember(recentVideos) { recentVideos.map { it.path }.toSet() }
+  val favoriteCount = remember(videos, favoriteVideoPaths) {
+    videos.count { favoriteVideoPaths.contains(it.path) }
+  }
+  val newCount = remember(videos, nowMs, resumeTick) {
+    videos.count { isVideoNew(it, nowMs, prefs.getLong("resume_pos_${it.path}", 0L)) }
+  }
+  val displayedVideos = remember(videos, activeFilter, favoriteVideoPaths, recentPathSet, nowMs, resumeTick) {
+    when (activeFilter) {
+      HomeVideoFilter.ALL -> videos
+      HomeVideoFilter.FAVORITES -> videos.filter { favoriteVideoPaths.contains(it.path) }
+      HomeVideoFilter.NEW -> videos.filter {
+        it.dateAdded > 0L && (nowMs - normalizeAddedMs(it.dateAdded)) in 0L..(7L * 86_400_000L)
+      }
+      HomeVideoFilter.HD_4K -> videos.filter {
+        maxOf(it.width, it.height) >= 1920 || minOf(it.width, it.height) >= 1080
+      }
+      HomeVideoFilter.UNWATCHED -> videos.filter {
+        !recentPathSet.contains(it.path) && prefs.getLong("resume_pos_${it.path}", 0L) == 0L
+      }
+      HomeVideoFilter.LARGE -> videos.filter { it.size >= 100L * 1024L * 1024L }
+    }
+  }
 
   // Resume (continue watching) action — lives in the top bar next to Search
   // so it can never overlap the playlist Create button.
@@ -485,65 +571,99 @@ fun HomeScreen(
       Spacer(modifier = Modifier.height(6.dp))
 
       if (inSelectionMode) {
-        // HIGH fix: per-tab denominator. Videos tab counts against the
-        // filtered videos list, an open folder counts against its own videos.
-        val visibleVideosForSelection = if (isInsideFolder) folderVideos else videos
+        val visibleVideosForSelection = if (isInsideFolder) folderVideos else displayedVideos
         val visibleTotalForSelection = visibleVideosForSelection.size
+        val selectedTotalBytes = remember(selectedVideos) { selectedVideos.sumOf { it.size } }
+        val selectedTotalMs = remember(selectedVideos) { selectedVideos.sumOf { it.duration } }
+        val allSelectedFav = remember(selectedVideos, favoriteVideoPaths) {
+          selectedVideos.isNotEmpty() && selectedVideos.all { favoriteVideoPaths.contains(it.path) }
+        }
+        val allVisibleSelected =
+            visibleTotalForSelection > 0 && selection.selectedCount >= visibleTotalForSelection
         Row(
             modifier =
                 Modifier.fillMaxWidth()
                     .padding(vertical = 6.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
+                    .border(
+                        width = 0.8.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                        shape = RoundedCornerShape(16.dp))
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
+              Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.weight(1f)) {
                 IconButton(onClick = { selection = selection.clear() }) {
                   Icon(
                       painter = painterResource(id = R.drawable.ic_tabler_x),
                       contentDescription = stringResource(R.string.home_cd_close_selection),
                       tint = MaterialTheme.colorScheme.onBackground,
-                      modifier = Modifier.size(24.dp))
+                      modifier = Modifier.size(22.dp))
                 }
-                Text(
-                    text = stringResource(R.string.home_selection_count, selection.selectedCount, visibleTotalForSelection),
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold)
+                Column {
+                  Text(
+                      text = stringResource(R.string.home_selection_count, selection.selectedCount, visibleTotalForSelection),
+                      color = MaterialTheme.colorScheme.onBackground,
+                      fontSize = 15.sp,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis)
+                  if (selectedVideos.isNotEmpty()) {
+                    Text(
+                        text = stringResource(
+                            R.string.home_meta_format,
+                            viewModel.formatSize(selectedTotalBytes),
+                            viewModel.formatDuration(selectedTotalMs)),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                  }
+                }
               }
               Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = {
-                      // REX playSelected: play the selection as a queue, then exit mode.
                       if (selectedVideos.isNotEmpty()) {
                         onVideoClick(selectedVideos, 0)
                         selection = selection.clear()
                       }
-                    }) {
+                    },
+                    modifier = Modifier.size(40.dp)) {
                       Icon(
-                          imageVector = Icons.Filled.PlayArrow,
+                          imageVector = Icons.Rounded.PlayArrow,
                           contentDescription = stringResource(R.string.home_cd_play_selected),
                           tint = MaterialTheme.colorScheme.primary,
                           modifier = Modifier.size(24.dp))
                     }
-                if (selection.isSingleSelection) {
-                  IconButton(
-                      onClick = { detailsVideo = selectedVideos.firstOrNull() }) {
-                        Icon(
-                            imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_info_circle),
-                            contentDescription = stringResource(R.string.home_cd_details),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp))
-                      }
-                }
+                IconButton(
+                    onClick = {
+                      selection =
+                          if (allVisibleSelected) selection.clear()
+                          else selection.selectAll(visibleVideosForSelection.map { it.path })
+                    },
+                    modifier = Modifier.size(40.dp)) {
+                      Icon(
+                          painter = painterResource(id = R.drawable.ic_tabler_checkbox),
+                          contentDescription =
+                              if (allVisibleSelected) stringResource(R.string.home_menu_deselect_all)
+                              else stringResource(R.string.home_menu_select_all),
+                          tint = MaterialTheme.colorScheme.primary,
+                          modifier = Modifier.size(21.dp))
+                    }
                 Box {
-                  IconButton(onClick = { topOverflowOpen = true }) {
+                  IconButton(
+                      onClick = { topOverflowOpen = true },
+                      modifier = Modifier.size(40.dp)) {
                     Icon(
                         imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_dots_vertical),
                         contentDescription = stringResource(R.string.home_cd_more_options),
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp))
+                        modifier = Modifier.size(22.dp))
                   }
                   DropdownMenu(
                       expanded = topOverflowOpen,
@@ -577,9 +697,114 @@ fun HomeScreen(
                               }
                             })
                         DropdownMenuItem(
+                            text = { Text(stringResource(R.string.home_menu_send_localsend)) },
+                            leadingIcon = {
+                              Icon(
+                                  imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_send),
+                                  contentDescription = null,
+                                  modifier = Modifier.size(20.dp))
+                            },
+                            onClick = {
+                              topOverflowOpen = false
+                              val paths = selectedVideos.map { it.path }
+                              selection = selection.clear()
+                              if (paths.isNotEmpty()) {
+                                onOpenTool(ToolLaunchRequest.SendFiles(paths))
+                              }
+                            })
+                        DropdownMenuItem(
                             text = {
                               Text(
-                                  if (selection.selectedCount == visibleTotalForSelection) stringResource(R.string.home_menu_deselect_all)
+                                  if (allSelectedFav) stringResource(R.string.home_menu_remove_favorites)
+                                  else stringResource(R.string.home_menu_add_favorites))
+                            },
+                            leadingIcon = {
+                              Icon(
+                                  imageVector = ImageVector.vectorResource(
+                                      if (allSelectedFav) R.drawable.ic_tabler_heart_filled
+                                      else R.drawable.ic_tabler_heart),
+                                  contentDescription = null,
+                                  modifier = Modifier.size(20.dp))
+                            },
+                            onClick = {
+                              topOverflowOpen = false
+                              val targets = selectedVideos
+                              if (targets.isNotEmpty()) {
+                                if (allSelectedFav) {
+                                  targets.forEach { if (favoriteVideoPaths.contains(it.path)) viewModel.toggleVideoFavorite(it.path) }
+                                  snackbarScope.launch {
+                                    snackbarHostState.showSnackbar(context.getString(R.string.home_toast_removed_favorites))
+                                  }
+                                } else {
+                                  targets.forEach { if (!favoriteVideoPaths.contains(it.path)) viewModel.toggleVideoFavorite(it.path) }
+                                  snackbarScope.launch {
+                                    snackbarHostState.showSnackbar(context.getString(R.string.home_toast_added_favorites))
+                                  }
+                                }
+                              }
+                              selection = selection.clear()
+                            })
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.home_menu_hide_vault)) },
+                            leadingIcon = {
+                              Icon(
+                                  imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_shield_lock),
+                                  contentDescription = null,
+                                  modifier = Modifier.size(20.dp))
+                            },
+                            onClick = {
+                              topOverflowOpen = false
+                              if (selectedVideos.isNotEmpty()) {
+                                vaultHideTargets = selectedVideos
+                              }
+                            })
+                        if (selection.isSingleSelection) {
+                          val single = selectedVideos.firstOrNull()
+                          if (single != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.home_menu_convert_mp3)) },
+                                leadingIcon = {
+                                  Icon(
+                                      imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_file_music),
+                                      contentDescription = null,
+                                      modifier = Modifier.size(20.dp))
+                                },
+                                onClick = {
+                                  topOverflowOpen = false
+                                  selection = selection.clear()
+                                  onOpenTool(ToolLaunchRequest.VideoToMp3(single.path))
+                                })
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.home_menu_trim_video)) },
+                                leadingIcon = {
+                                  Icon(
+                                      imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_scissors),
+                                      contentDescription = null,
+                                      modifier = Modifier.size(20.dp))
+                                },
+                                onClick = {
+                                  topOverflowOpen = false
+                                  selection = selection.clear()
+                                  onOpenTool(ToolLaunchRequest.TrimVideo(single.path))
+                                })
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.home_cd_details)) },
+                                leadingIcon = {
+                                  Icon(
+                                      imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_info_circle),
+                                      contentDescription = null,
+                                      modifier = Modifier.size(20.dp))
+                                },
+                                onClick = {
+                                  topOverflowOpen = false
+                                  detailsVideo = single
+                                })
+                          }
+                        }
+                        DropdownMenuItem(
+                            text = {
+                              Text(
+                                  if (allVisibleSelected) stringResource(R.string.home_menu_deselect_all)
                                   else stringResource(R.string.home_menu_select_all))
                             },
                             leadingIcon = {
@@ -591,7 +816,7 @@ fun HomeScreen(
                             onClick = {
                               topOverflowOpen = false
                               selection =
-                                  if (selection.selectedCount == visibleTotalForSelection) selection.clear()
+                                  if (allVisibleSelected) selection.clear()
                                   else selection.selectAll(visibleVideosForSelection.map { it.path })
                             })
                       }
@@ -599,25 +824,57 @@ fun HomeScreen(
               }
             }
       } else {
-        // Inside a folder or playlist detail, the screen shows only its own
-        // back button + title — hide the home header and category toggle.
         if (!isInsideFolder && openedVideoPlaylist == null) {
+        val totalVideoSize = remember(videos) { videos.sumOf { it.size } }
+        val headerSubtitle = when (currentContentMode) {
+          HomeContentMode.VIDEO -> if (videos.isNotEmpty()) {
+            stringResource(
+                R.string.home_meta_format,
+                pluralStringResource(R.plurals.home_videos_count, videos.size, videos.size),
+                viewModel.formatSize(totalVideoSize))
+          } else null
+          HomeContentMode.FOLDER -> if (folders.isNotEmpty()) {
+            stringResource(R.string.home_stats_folders_videos, folders.size, videos.size)
+          } else null
+          HomeContentMode.FAVORITES -> if (recentVideos.isNotEmpty()) {
+            pluralStringResource(R.plurals.home_videos_count, recentVideos.size, recentVideos.size)
+          } else null
+          HomeContentMode.PLAYLISTS -> if (videoPlaylists.isNotEmpty()) {
+            pluralStringResource(R.plurals.home_stats_playlists, videoPlaylists.size, videoPlaylists.size)
+          } else null
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
-              Text(
-                  text = when (currentContentMode) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = when (currentContentMode) {
                       HomeContentMode.VIDEO -> stringResource(R.string.home_title_videos)
                       HomeContentMode.FOLDER -> stringResource(R.string.home_title_folders)
                       HomeContentMode.FAVORITES -> stringResource(R.string.home_title_recent)
                       HomeContentMode.PLAYLISTS -> stringResource(R.string.home_title_playlists)
-                  },
-                  color = MaterialTheme.colorScheme.onBackground,
-                  fontSize = 24.sp,
-                  fontWeight = FontWeight.ExtraBold)
+                    },
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                if (headerSubtitle != null) {
+                  Text(
+                      text = headerSubtitle,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      fontSize = 12.sp,
+                      fontWeight = FontWeight.Medium,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis)
+                }
+              }
 
-              Row(verticalAlignment = Alignment.CenterVertically) {
+              Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 IconButton(
                     onClick = {
                       if (currentContentMode == HomeContentMode.PLAYLISTS) {
@@ -627,57 +884,62 @@ fun HomeScreen(
                         isVideoSearchOpen = true
                       }
                     },
-                    modifier = Modifier.size(48.dp)) {
+                    modifier = Modifier.size(40.dp)) {
                   Icon(
                       painter = painterResource(id = R.drawable.ic_tabler_search),
                       contentDescription = "Search",
                       tint = MaterialTheme.colorScheme.onBackground,
-                      modifier = Modifier.size(24.dp))
+                      modifier = Modifier.size(22.dp))
                 }
 
-                IconButton(onClick = { showSortViewSheet = true }, modifier = Modifier.size(48.dp)) {
+                IconButton(
+                    onClick = { showSortViewSheet = true },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))) {
                   Icon(
                       imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_adjustments),
                       contentDescription = "Sort & View Options",
                       tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(24.dp))
+                      modifier = Modifier.size(21.dp))
                 }
 
                 IconButton(
                     onClick = { showTelegramSheet = true },
-                    modifier = Modifier.size(48.dp)) {
+                    modifier = Modifier.size(40.dp)) {
                       Icon(
                           painter = painterResource(id = R.drawable.ic_tabler_brand_telegram),
                           contentDescription = "Join VidMax on Telegram",
                           tint = MaterialTheme.colorScheme.primary,
-                          modifier = Modifier.size(24.dp))
+                          modifier = Modifier.size(22.dp))
                     }
 
-                IconButton(onClick = onSettingsClick, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = onSettingsClick, modifier = Modifier.size(40.dp)) {
                   Icon(
                       imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_settings),
                       contentDescription = "Settings",
                       tint = MaterialTheme.colorScheme.onBackground,
-                      modifier = Modifier.size(24.dp))
+                      modifier = Modifier.size(22.dp))
                 }
               }
             }
-        
-        // 🔥 UPDATE: 4-Segmented Button Area
+
+        // 4-Segmented Button Area
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.Center
         ) {
             BoxWithConstraints(
                 modifier =
-                    Modifier.fillMaxWidth() // Made it full width to fit 4 items comfortably
+                    Modifier.fillMaxWidth()
                         .height(48.dp)
                         .clip(RoundedCornerShape(50))
                         .background(
                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
                         .padding(4.dp)) {
-                  
-                  val segmentWidth = maxWidth / 4f // 4 options now
+
+                  val segmentWidth = maxWidth / 4f
                   val indicatorOffset by
                       animateDpAsState(
                           targetValue =
@@ -761,6 +1023,73 @@ fun HomeScreen(
                   }
                 }
         }
+
+        // Quick Smart Filter & Shuffle Bar (Video tab only)
+        if (currentContentMode == HomeContentMode.VIDEO && videos.isNotEmpty()) {
+          val filterChips = listOf(
+              HomeVideoFilter.ALL to stringResource(R.string.home_filter_all),
+              HomeVideoFilter.FAVORITES to (if (favoriteCount > 0) "${stringResource(R.string.home_filter_favorites)} ($favoriteCount)" else stringResource(R.string.home_filter_favorites)),
+              HomeVideoFilter.NEW to (if (newCount > 0) "${stringResource(R.string.home_filter_new)} ($newCount)" else stringResource(R.string.home_filter_new)),
+              HomeVideoFilter.HD_4K to stringResource(R.string.home_filter_hd),
+              HomeVideoFilter.UNWATCHED to stringResource(R.string.home_filter_unwatched),
+              HomeVideoFilter.LARGE to stringResource(R.string.home_filter_large),
+          )
+          LazyRow(
+              modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically) {
+            item(key = "shuffle_pill") {
+              Row(
+                  modifier = Modifier
+                      .clip(RoundedCornerShape(50))
+                      .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f))
+                      .clickable {
+                        val queue = displayedVideos.ifEmpty { videos }.shuffled()
+                        if (queue.isNotEmpty()) onVideoClick(queue, 0)
+                      }
+                      .padding(horizontal = 12.dp, vertical = 7.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_tabler_arrows_shuffle),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(14.dp))
+                Text(
+                    text = stringResource(R.string.home_shuffle),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1)
+              }
+            }
+            items(filterChips, key = { it.first.name }) { (filter, label) ->
+              val selected = activeFilter == filter
+              Row(
+                  modifier = Modifier
+                      .clip(RoundedCornerShape(50))
+                      .background(
+                          if (selected) MaterialTheme.colorScheme.primary
+                          else MaterialTheme.colorScheme.surfaceContainer)
+                      .border(
+                          width = 0.8.dp,
+                          color = if (selected) MaterialTheme.colorScheme.primary
+                          else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                          shape = RoundedCornerShape(50))
+                      .clickable { activeFilter = filter }
+                      .padding(horizontal = 12.dp, vertical = 7.dp),
+                  verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = label,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1)
+              }
+            }
+          }
+        }
         }
       }
 
@@ -817,7 +1146,6 @@ fun HomeScreen(
                 label = "homeContentAnim") { mode ->
                   when (mode) {
                     HomeContentMode.VIDEO -> {
-                      // existing video logic...
                       Column(modifier = Modifier.fillMaxSize()) {
                         val lastPlayedVideoIndex =
                             remember(videos, recentVideoPath) {
@@ -828,10 +1156,21 @@ fun HomeScreen(
                           ContinueWatchingPill(
                               video = lastVideo,
                               formatTime = viewModel::formatDuration,
-                              visible = lastPlayedVideoIndex >= 0 && videoListAtTop,
+                              visible = lastPlayedVideoIndex >= 0 && videoListAtTop && activeFilter == HomeVideoFilter.ALL,
                               onResume = { resumeLastVideo() },
+                              resumeTick = resumeTick,
                               modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
                         }
+                        if (displayedVideos.isEmpty() && activeFilter != HomeVideoFilter.ALL) {
+                          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            EmptyState(
+                                icon = ImageVector.vectorResource(R.drawable.ic_tabler_adjustments),
+                                title = stringResource(R.string.home_filter_empty_title),
+                                subtitle = stringResource(R.string.home_filter_empty_subtitle),
+                                actionLabel = stringResource(R.string.home_filter_show_all),
+                                onAction = { activeFilter = HomeVideoFilter.ALL })
+                          }
+                        } else {
                       Crossfade(
                           targetState = currentViewStyle,
                           animationSpec = tween(400),
@@ -841,38 +1180,44 @@ fun HomeScreen(
                               HomeViewStyle.LIST -> {
                                 LazyColumn(
                                     state = videoListState,
-                                    modifier = Modifier.clip(RoundedCornerShape(24.dp)),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    contentPadding = PaddingValues(bottom = 130.dp)) {
+                                    contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
                                       itemsIndexed(
-                                          items = videos, key = { _, video -> video.id }) {
+                                          items = displayedVideos, key = { _, video -> video.id }) {
                                           index,
                                           video ->
                                         val isSelected = selection.isSelected(video.path)
-                                        androidx.compose.foundation.layout.Box(
-                                            modifier =
-                                                Modifier.animateItem()
-                                                    .clip(RoundedCornerShape(24.dp))) {
-                                        PremiumVideoListCard(
-                                            video = video,
-                                            duration = viewModel.formatDuration(video.duration),
-                                            size = viewModel.formatSize(video.size),
-                                            resolution = viewModel.getResolutionLabel(video.width, video.height),
-                                            isSelected = isSelected,
-                                            onClick = {
-                                              if (inSelectionMode) {
+                                        val watchedMs = remember(video.path, resumeTick) {
+                                          prefs.getLong("resume_pos_${video.path}", 0L)
+                                        }
+                                        val progress = remember(video.duration, watchedMs) {
+                                          if (video.duration > 0L && watchedMs > 0L) {
+                                            (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
+                                          } else 0f
+                                        }
+                                        Box(modifier = Modifier.animateItem()) {
+                                          PremiumVideoListCard(
+                                              video = video,
+                                              duration = viewModel.formatDuration(video.duration),
+                                              size = viewModel.formatSize(video.size),
+                                              resolution = viewModel.getResolutionLabel(video.width, video.height),
+                                              isSelected = isSelected,
+                                              isFavorite = favoriteVideoPaths.contains(video.path),
+                                              watchedProgress = progress,
+                                              isNew = isVideoNew(video, nowMs, watchedMs),
+                                              onMoreClick = { actionMenuVideo = video },
+                                              onClick = {
+                                                if (inSelectionMode) {
+                                                  selection = selection.toggle(video.path)
+                                                } else {
+                                                  onVideoClick(displayedVideos, index)
+                                                }
+                                              },
+                                              onLongClick = {
                                                 selection = selection.toggle(video.path)
-                                              } else {
-                                                onVideoClick(videos, index)
-                                              }
-                                            },
-                                            onLongClick = {
-                                              // REX handleLongClick: long-press enters
-                                              // selection mode instead of opening the menu.
-                                              selection = selection.toggle(video.path)
-                                            })
+                                              })
                                         }
-                                        }
+                                      }
                                     }
                               }
                               HomeViewStyle.GRID_MEDIUM -> {
@@ -887,28 +1232,39 @@ fun HomeScreen(
                                       columns = GridCells.Fixed(gridColumns),
                                       horizontalArrangement = Arrangement.spacedBy(12.dp),
                                       verticalArrangement = Arrangement.spacedBy(12.dp),
-                                      contentPadding = PaddingValues(bottom = 130.dp)) {
+                                      contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
                                         itemsIndexed(
-                                            items = videos, key = { _, video -> video.id }) {
+                                            items = displayedVideos, key = { _, video -> video.id }) {
                                           index,
                                           video ->
                                         val isSelected = selection.isSelected(video.path)
-                                        androidx.compose.foundation.layout.Box(
-                                            modifier = Modifier.animateItem()) {
-                                        CustomVideoGridCard(
-                                            video = video,
-                                            duration = viewModel.formatDuration(video.duration),
-                                            isSelected = isSelected,
-                                            onClick = {
-                                              if (inSelectionMode) {
+                                        val watchedMs = remember(video.path, resumeTick) {
+                                          prefs.getLong("resume_pos_${video.path}", 0L)
+                                        }
+                                        val progress = remember(video.duration, watchedMs) {
+                                          if (video.duration > 0L && watchedMs > 0L) {
+                                            (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
+                                          } else 0f
+                                        }
+                                        Box(modifier = Modifier.animateItem()) {
+                                          CustomVideoGridCard(
+                                              video = video,
+                                              duration = viewModel.formatDuration(video.duration),
+                                              isSelected = isSelected,
+                                              isFavorite = favoriteVideoPaths.contains(video.path),
+                                              watchedProgress = progress,
+                                              isNew = isVideoNew(video, nowMs, watchedMs),
+                                              onMoreClick = { actionMenuVideo = video },
+                                              onClick = {
+                                                if (inSelectionMode) {
+                                                  selection = selection.toggle(video.path)
+                                                } else {
+                                                  onVideoClick(displayedVideos, index)
+                                                }
+                                              },
+                                              onLongClick = {
                                                 selection = selection.toggle(video.path)
-                                              } else {
-                                                onVideoClick(videos, index)
-                                              }
-                                            },
-                                            onLongClick = {
-                                              selection = selection.toggle(video.path)
-                                            })
+                                              })
                                         }
                                       }
                                     }
@@ -918,42 +1274,54 @@ fun HomeScreen(
                                 LazyColumn(
                                     state = videoLargeListState,
                                     verticalArrangement = Arrangement.spacedBy(16.dp),
-                                    contentPadding = PaddingValues(bottom = 130.dp)) {
+                                    contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
                                       itemsIndexed(
-                                          items = videos, key = { _, video -> video.id }) {
+                                          items = displayedVideos, key = { _, video -> video.id }) {
                                           index,
                                           video ->
                                         val isSelected = selection.isSelected(video.path)
-                                        androidx.compose.foundation.layout.Box(
-                                            modifier = Modifier.animateItem()) {
-                                        CustomVideoLargeCard(
-                                            video = video,
-                                            duration = viewModel.formatDuration(video.duration),
-                                            size = viewModel.formatSize(video.size),
-                                            isSelected = isSelected,
-                                            onClick = {
-                                              if (inSelectionMode) {
+                                        val watchedMs = remember(video.path, resumeTick) {
+                                          prefs.getLong("resume_pos_${video.path}", 0L)
+                                        }
+                                        val progress = remember(video.duration, watchedMs) {
+                                          if (video.duration > 0L && watchedMs > 0L) {
+                                            (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
+                                          } else 0f
+                                        }
+                                        Box(modifier = Modifier.animateItem()) {
+                                          CustomVideoLargeCard(
+                                              video = video,
+                                              duration = viewModel.formatDuration(video.duration),
+                                              size = viewModel.formatSize(video.size),
+                                              isSelected = isSelected,
+                                              isFavorite = favoriteVideoPaths.contains(video.path),
+                                              watchedProgress = progress,
+                                              isNew = isVideoNew(video, nowMs, watchedMs),
+                                              onMoreClick = { actionMenuVideo = video },
+                                              onClick = {
+                                                if (inSelectionMode) {
+                                                  selection = selection.toggle(video.path)
+                                                } else {
+                                                  onVideoClick(displayedVideos, index)
+                                                }
+                                              },
+                                              onLongClick = {
                                                 selection = selection.toggle(video.path)
-                                              } else {
-                                                onVideoClick(videos, index)
-                                              }
-                                            },
-                                            onLongClick = {
-                                              selection = selection.toggle(video.path)
-                                            })
+                                              })
                                         }
                                       }
                                     }
                               }
                             }
                           }
+                        }
                       }
                     }
                     HomeContentMode.FOLDER -> {
-                      // existing folder logic...
                       if (isInsideFolder) {
                         val folderName: String =
                             folders.firstOrNull { it.path == currentFolderPath }?.name ?: stringResource(R.string.home_folder_fallback)
+                        val folderTotalSize = remember(folderVideos) { folderVideos.sumOf { it.size } }
                         Column(modifier = Modifier.fillMaxSize()) {
                           Row(
                               modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -974,21 +1342,47 @@ fun HomeScreen(
                                       maxLines = 1,
                                       overflow = TextOverflow.Ellipsis)
                                   Text(
-                                      text = pluralStringResource(R.plurals.home_videos_count, folderVideos.size, folderVideos.size),
+                                      text = stringResource(
+                                          R.string.home_meta_format,
+                                          pluralStringResource(R.plurals.home_videos_count, folderVideos.size, folderVideos.size),
+                                          viewModel.formatSize(folderTotalSize)),
                                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                                       fontSize = 12.sp)
+                                }
+                                if (folderVideos.isNotEmpty()) {
+                                  IconButton(
+                                      onClick = {
+                                        val shuffled = folderVideos.shuffled()
+                                        onVideoClick(shuffled, 0)
+                                      },
+                                      modifier = Modifier.size(40.dp)) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_tabler_arrows_shuffle),
+                                        contentDescription = stringResource(R.string.home_shuffle),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp))
+                                  }
+                                }
+                                IconButton(
+                                    onClick = { showSortViewSheet = true },
+                                    modifier = Modifier.size(40.dp)) {
+                                  Icon(
+                                      imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_adjustments),
+                                      contentDescription = "Sort & View Options",
+                                      tint = MaterialTheme.colorScheme.primary,
+                                      modifier = Modifier.size(21.dp))
                                 }
                                 IconButton(
                                     onClick = {
                                       folderSearchPath = currentFolderPath
                                       isVideoSearchOpen = true
                                     },
-                                    modifier = Modifier.size(48.dp)) {
+                                    modifier = Modifier.size(40.dp)) {
                                   Icon(
                                       painter = painterResource(id = R.drawable.ic_tabler_search),
                                       contentDescription = "Search in folder",
                                       tint = MaterialTheme.colorScheme.primary,
-                                      modifier = Modifier.size(24.dp))
+                                      modifier = Modifier.size(21.dp))
                                 }
                               }
 
@@ -1003,6 +1397,7 @@ fun HomeScreen(
                                 formatTime = viewModel::formatDuration,
                                 visible = true,
                                 onResume = { onVideoClick(folderVideos, lastPlayedIndex) },
+                                resumeTick = resumeTick,
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
                           }
 
@@ -1024,23 +1419,34 @@ fun HomeScreen(
                                   HomeViewStyle.LIST -> {
                                     LazyColumn(
                                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                                        contentPadding = PaddingValues(bottom = 130.dp)) {
+                                        contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
                                           itemsIndexed(
                                               items = folderVideos,
                                               key = { _, video -> video.id }) { index, video ->
-                                            androidx.compose.foundation.layout.Box(
-                                                modifier = Modifier.animateItem()) {
-                                            PremiumVideoListCard(
-                                                video = video,
-                                                duration = viewModel.formatDuration(video.duration),
-                                                size = viewModel.formatSize(video.size),
-                                                resolution = viewModel.getResolutionLabel(video.width, video.height),
-                                                isSelected = selection.isSelected(video.path),
-                                                onClick = {
-                                                  if (inSelectionMode) selection = selection.toggle(video.path)
-                                                  else onVideoClick(folderVideos, index)
-                                                },
-                                                onLongClick = { selection = selection.toggle(video.path) })
+                                            val watchedMs = remember(video.path, resumeTick) {
+                                              prefs.getLong("resume_pos_${video.path}", 0L)
+                                            }
+                                            val progress = remember(video.duration, watchedMs) {
+                                              if (video.duration > 0L && watchedMs > 0L) {
+                                                (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
+                                              } else 0f
+                                            }
+                                            Box(modifier = Modifier.animateItem()) {
+                                              PremiumVideoListCard(
+                                                  video = video,
+                                                  duration = viewModel.formatDuration(video.duration),
+                                                  size = viewModel.formatSize(video.size),
+                                                  resolution = viewModel.getResolutionLabel(video.width, video.height),
+                                                  isSelected = selection.isSelected(video.path),
+                                                  isFavorite = favoriteVideoPaths.contains(video.path),
+                                                  watchedProgress = progress,
+                                                  isNew = isVideoNew(video, nowMs, watchedMs),
+                                                  onMoreClick = { actionMenuVideo = video },
+                                                  onClick = {
+                                                    if (inSelectionMode) selection = selection.toggle(video.path)
+                                                    else onVideoClick(folderVideos, index)
+                                                  },
+                                                  onLongClick = { selection = selection.toggle(video.path) })
                                             }
                                           }
                                         }
@@ -1056,14 +1462,26 @@ fun HomeScreen(
                                           columns = GridCells.Fixed(gridColumns),
                                           horizontalArrangement = Arrangement.spacedBy(12.dp),
                                           verticalArrangement = Arrangement.spacedBy(12.dp),
-                                          contentPadding = PaddingValues(bottom = 130.dp)) {
+                                          contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
                                             itemsIndexed(
                                                 items = folderVideos,
                                                 key = { _, video -> video.id }) { index, video ->
+                                              val watchedMs = remember(video.path, resumeTick) {
+                                                prefs.getLong("resume_pos_${video.path}", 0L)
+                                              }
+                                              val progress = remember(video.duration, watchedMs) {
+                                                if (video.duration > 0L && watchedMs > 0L) {
+                                                  (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
+                                                } else 0f
+                                              }
                                               CustomVideoGridCard(
                                                   video = video,
                                                   duration = viewModel.formatDuration(video.duration),
                                                   isSelected = selection.isSelected(video.path),
+                                                  isFavorite = favoriteVideoPaths.contains(video.path),
+                                                  watchedProgress = progress,
+                                                  isNew = isVideoNew(video, nowMs, watchedMs),
+                                                  onMoreClick = { actionMenuVideo = video },
                                                   onClick = {
                                                     if (inSelectionMode) selection = selection.toggle(video.path)
                                                     else onVideoClick(folderVideos, index)
@@ -1076,15 +1494,27 @@ fun HomeScreen(
                                   HomeViewStyle.GRID_LARGE -> {
                                     LazyColumn(
                                         verticalArrangement = Arrangement.spacedBy(16.dp),
-                                        contentPadding = PaddingValues(bottom = 130.dp)) {
+                                        contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
                                           itemsIndexed(
                                               items = folderVideos,
                                               key = { _, video -> video.id }) { index, video ->
+                                            val watchedMs = remember(video.path, resumeTick) {
+                                              prefs.getLong("resume_pos_${video.path}", 0L)
+                                            }
+                                            val progress = remember(video.duration, watchedMs) {
+                                              if (video.duration > 0L && watchedMs > 0L) {
+                                                (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
+                                              } else 0f
+                                            }
                                             CustomVideoLargeCard(
                                                 video = video,
                                                 duration = viewModel.formatDuration(video.duration),
                                                 size = viewModel.formatSize(video.size),
                                                 isSelected = selection.isSelected(video.path),
+                                                isFavorite = favoriteVideoPaths.contains(video.path),
+                                                watchedProgress = progress,
+                                                isNew = isVideoNew(video, nowMs, watchedMs),
+                                                onMoreClick = { actionMenuVideo = video },
                                                 onClick = {
                                                   if (inSelectionMode) selection = selection.toggle(video.path)
                                                   else onVideoClick(folderVideos, index)
@@ -1106,15 +1536,14 @@ fun HomeScreen(
                                 HomeViewStyle.LIST -> {
                                   LazyColumn(
                                       verticalArrangement = Arrangement.spacedBy(10.dp),
-                                      contentPadding = PaddingValues(bottom = 130.dp)) {
+                                      contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
                                         itemsIndexed(
                                             items = folders,
                                             key = { _, folder -> folder.path }) { _, folder ->
-                                          androidx.compose.foundation.layout.Box(
-                                              modifier = Modifier.animateItem()) {
-                                          HomeFolderListCard(
-                                              folder = folder,
-                                              onClick = { selection = selection.clear(); viewModel.openFolder(folder.path) })
+                                          Box(modifier = Modifier.animateItem()) {
+                                            HomeFolderListCard(
+                                                folder = folder,
+                                                onClick = { selection = selection.clear(); viewModel.openFolder(folder.path) })
                                           }
                                         }
                                       }
@@ -1130,7 +1559,7 @@ fun HomeScreen(
                                         columns = GridCells.Fixed(gridColumns),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                                        contentPadding = PaddingValues(bottom = 130.dp)) {
+                                        contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
                                           itemsIndexed(
                                               items = folders,
                                               key = { _, folder -> folder.path }) { _, folder ->
@@ -1144,7 +1573,7 @@ fun HomeScreen(
                                 HomeViewStyle.GRID_LARGE -> {
                                   LazyColumn(
                                       verticalArrangement = Arrangement.spacedBy(16.dp),
-                                      contentPadding = PaddingValues(bottom = 130.dp)) {
+                                      contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
                                         itemsIndexed(
                                             items = folders,
                                             key = { _, folder -> folder.path }) { _, folder ->
@@ -1158,16 +1587,16 @@ fun HomeScreen(
                             }
                       }
                     }
-                    
-                    // Recent Play tab (REX-style): the FAVORITES destination
-                    // now shows recently played videos. Favorites data and
-                    // the heart toggle stay intact, only the destination changed.
+
                     HomeContentMode.FAVORITES -> {
                         VideoRecentContent(
                             viewModel = viewModel,
                             selection = selection,
                             onSelectionChange = { selection = it },
-                            onPlayVideos = onVideoClick)
+                            onPlayVideos = onVideoClick,
+                            onMoreClick = { actionMenuVideo = it },
+                            favoritePaths = favoriteVideoPaths,
+                            resumeTick = resumeTick)
                     }
                     HomeContentMode.PLAYLISTS -> {
                         VideoPlaylistsContent(
@@ -1185,9 +1614,6 @@ fun HomeScreen(
       }
     }
 
-    // ── REX-style selection overlay: floating bottom action bar ──────────
-    // Pure overlay above the untouched bottom navigation; visible only in
-    // selection mode (AnimatedVisibility exit plays on clear).
     SelectionBottomBar(
         visible = inSelectionMode,
         isSingleSelection = selection.isSingleSelection,
@@ -1207,6 +1633,9 @@ fun HomeScreen(
         },
         onAddToPlaylistClick = {
           if (selectedVideos.isNotEmpty()) showAddToPlaylistDialog = true
+        },
+        onHideToVaultClick = {
+          if (selectedVideos.isNotEmpty()) vaultHideTargets = selectedVideos
         },
         onDeleteClick = { showDeleteConfirmDialog = true },
         modifier = Modifier.align(Alignment.BottomCenter)
@@ -1296,6 +1725,38 @@ fun HomeScreen(
     VideoDetailsDialog(video = v, onDismiss = { detailsVideo = null })
   }
 
+  VideoActionMenuHost(
+      viewModel = viewModel,
+      video = actionMenuVideo,
+      onPlay = { video ->
+        val sourceList =
+            if (isInsideFolder) folderVideos
+            else if (currentContentMode == HomeContentMode.FAVORITES) recentVideos
+            else displayedVideos
+        val idx = sourceList.indexOfFirst { it.path == video.path }.coerceAtLeast(0)
+        if (sourceList.isNotEmpty()) onVideoClick(sourceList, idx)
+        else onVideoClick(listOf(video), 0)
+        actionMenuVideo = null
+      },
+      onDeleteRequest = {
+        actionMenuVideo = null
+        performDeleteRequest(it)
+      },
+      onDismiss = { actionMenuVideo = null },
+      onHideToVault = { video -> vaultHideTargets = listOf(video) },
+      onSendViaLocalSend = { video -> onOpenTool(ToolLaunchRequest.SendFiles(listOf(video.path))) },
+      onConvertToMp3 = { video -> onOpenTool(ToolLaunchRequest.VideoToMp3(video.path)) },
+      onTrimVideo = { video -> onOpenTool(ToolLaunchRequest.TrimVideo(video.path)) })
+
+  VaultQuickHideHost(
+      videos = vaultHideTargets,
+      viewModel = viewModel,
+      onCompleted = {
+        vaultHideTargets = emptyList()
+        selection = selection.clear()
+      },
+      onDismiss = { vaultHideTargets = emptyList() })
+
   if (isVideoSearchOpen) {
     SearchScreen(
         scope = SearchScope.VIDEOS,
@@ -1325,13 +1786,9 @@ fun HomeScreen(
   }
 }
 
-// ... [PremiumVideoListCard, CustomVideoGridCard, CustomVideoLargeCard, getVideoUriFromPathForMulti - same as before] ...
-
 /**
- * Modern "Continue Watching" card. The last-played video's frame is used as a
- * blurred, darkened background, the left side shows a circular watched-progress
- * ring, and a thin 3dp progress bar sits on the bottom edge. Spring show/hide +
- * press scale keep it fluid.
+ * Modern "Continue Watching" card with blurred frame backdrop, crisp thumbnail
+ * preview with circular play ring, remaining time readout, and bottom progress bar.
  */
 @OptIn(ExperimentalGlideComposeApi::class)
 @Composable
@@ -1340,17 +1797,26 @@ private fun ContinueWatchingPill(
     formatTime: (Long) -> String,
     visible: Boolean,
     onResume: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    resumeTick: Int = 0
 ) {
   val context = LocalContext.current
-  val watchedMs =
-      context
-          .getSharedPreferences("vidmax_settings", Context.MODE_PRIVATE)
-          .getLong("resume_pos_${video.path}", 0L)
+  val watchedMs = remember(video.path, resumeTick) {
+    context
+        .getSharedPreferences("vidmax_settings", Context.MODE_PRIVATE)
+        .getLong("resume_pos_${video.path}", 0L)
+  }
   val safeDuration = video.duration.coerceAtLeast(0L)
   val progress =
       if (safeDuration > 0L) (watchedMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
       else 0f
+  val remainingMs = (safeDuration - watchedMs).coerceAtLeast(0L)
+  val timeSummary =
+      if (watchedMs > 0L && remainingMs > 60_000L) {
+        "${formatTime(watchedMs)} / ${formatTime(safeDuration)} • ${stringResource(R.string.home_time_left, formatTime(remainingMs))}"
+      } else {
+        "${formatTime(watchedMs)} / ${formatTime(safeDuration)}"
+      }
 
   val interaction = remember { MutableInteractionSource() }
   val pressed by interaction.collectIsPressedAsState()
@@ -1377,71 +1843,80 @@ private fun ContinueWatchingPill(
     Box(
         modifier =
             Modifier.fillMaxWidth()
-                .height(96.dp)
+                .height(92.dp)
                 .scale(pressScale)
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(
+                    width = 0.8.dp,
+                    color = Color.White.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(22.dp))
                 .clickable(
                     interactionSource = interaction, indication = null, onClick = onResume),
         contentAlignment = Alignment.Center) {
-          // 1. Last-played thumbnail, blurred + darkened. Missing/failed frames
-          //    simply fall through to the surfaceVariant background above.
           GlideImage(
               model = File(video.path),
               contentDescription = null,
               contentScale = ContentScale.Crop,
-              modifier = Modifier.fillMaxSize().blur(18.dp)) { requestBuilder ->
+              modifier = Modifier.fillMaxSize().blur(20.dp)) { requestBuilder ->
                 requestBuilder.diskCacheStrategy(DiskCacheStrategy.ALL).override(600)
               }
 
-          // 2. Dark gradient scrim so the text stays readable.
           Box(
               modifier =
                   Modifier.fillMaxSize()
                       .background(
                           Brush.verticalGradient(
                               listOf(
-                                  Color.Black.copy(alpha = 0.35f),
-                                  Color.Black.copy(alpha = 0.8f)))))
+                                  Color.Black.copy(alpha = 0.4f),
+                                  Color.Black.copy(alpha = 0.82f)))))
 
-          // 3. Content
           Row(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
               verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(52.dp), contentAlignment = Alignment.Center) {
-                  CircularProgressIndicator(
-                      progress = { progress },
-                      modifier = Modifier.fillMaxSize(),
-                      color = MaterialTheme.colorScheme.primary,
-                      trackColor = Color.White.copy(alpha = 0.25f),
-                      strokeWidth = 3.dp,
-                      strokeCap = StrokeCap.Round)
-                  Icon(
-                      imageVector = Icons.Rounded.PlayArrow,
+                Box(
+                    modifier = Modifier
+                        .size(width = 66.dp, height = 46.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.Black.copy(alpha = 0.4f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center) {
+                  GlideImage(
+                      model = File(video.path),
                       contentDescription = null,
-                      tint = Color.White,
-                      modifier = Modifier.size(22.dp))
+                      contentScale = ContentScale.Crop,
+                      modifier = Modifier.fillMaxSize()) { requestBuilder ->
+                        requestBuilder.diskCacheStrategy(DiskCacheStrategy.ALL).override(240)
+                      }
+                  Box(
+                      modifier = Modifier
+                          .fillMaxSize()
+                          .background(Color.Black.copy(alpha = 0.35f)))
+                  Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = Color.White.copy(alpha = 0.35f),
+                        strokeWidth = 2.5.dp,
+                        strokeCap = StrokeCap.Round)
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp))
+                  }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                  Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(R.string.home_continue_watching),
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "${formatTime(watchedMs)} / ${formatTime(safeDuration)}",
-                        color = Color.White.copy(alpha = 0.7f),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1)
-                  }
-                  Spacer(modifier = Modifier.height(3.dp))
+                  Text(
+                      text = stringResource(R.string.home_continue_watching),
+                      color = Color.White.copy(alpha = 0.78f),
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis)
+                  Spacer(modifier = Modifier.height(2.dp))
                   Text(
                       text = cleanVideoTitle(video.title),
                       color = Color.White,
@@ -1449,13 +1924,21 @@ private fun ContinueWatchingPill(
                       fontWeight = FontWeight.SemiBold,
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis)
+                  Spacer(modifier = Modifier.height(2.dp))
+                  Text(
+                      text = timeSummary,
+                      color = Color.White.copy(alpha = 0.72f),
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.Medium,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     onClick = onResume,
                     shape = RoundedCornerShape(50),
-                    modifier = Modifier.height(38.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    modifier = Modifier.height(36.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                     colors =
                         ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1468,17 +1951,15 @@ private fun ContinueWatchingPill(
                       Icon(
                           imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_chevron_right),
                           contentDescription = null,
-                          modifier = Modifier.size(16.dp))
+                          modifier = Modifier.size(15.dp))
                     }
               }
 
-          // 5. Full-width progress bar pinned to the bottom edge. The parent Box
-          //    is clipped to the card shape, so the bar's bottom corners follow it.
           LinearProgressIndicator(
               progress = { progress },
-              modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
+              modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.5.dp),
               color = MaterialTheme.colorScheme.primary,
-              trackColor = MaterialTheme.colorScheme.surfaceVariant,
+              trackColor = Color.White.copy(alpha = 0.16f),
               strokeCap = StrokeCap.Square)
         }
   }
@@ -1510,30 +1991,38 @@ fun PremiumVideoListCard(
     resolution: String,
     isSelected: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    isFavorite: Boolean = false,
+    watchedProgress: Float = 0f,
+    isNew: Boolean = false,
+    onMoreClick: (() -> Unit)? = null
 ) {
   val folderName = File(video.path).parentFile?.name ?: stringResource(R.string.home_unknown_folder)
+  val (resBg, resFg) = resolutionBadgeColors(
+      resolution = resolution,
+      primary = MaterialTheme.colorScheme.primary,
+      onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant)
 
   Row(
       modifier =
           Modifier.fillMaxWidth()
-              .shadow(if (isSelected) 4.dp else 0.dp, RoundedCornerShape(14.dp))
-              .clip(RoundedCornerShape(14.dp))
+              .clip(RoundedCornerShape(16.dp))
               .background(
-                  if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                  else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                  if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                  else MaterialTheme.colorScheme.surfaceContainer)
               .border(
-                  width = 1.5.dp,
-                  color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                  shape = RoundedCornerShape(14.dp))
+                  width = if (isSelected) 1.5.dp else 0.8.dp,
+                  color = if (isSelected) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                  shape = RoundedCornerShape(16.dp))
               .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-              .padding(8.dp),
+              .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = if (onMoreClick != null && !isSelected) 4.dp else 10.dp),
       verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier =
-                Modifier.size(width = 110.dp, height = 64.dp).clip(RoundedCornerShape(10.dp))
-                    .background(Color.DarkGray)) {
-              
+                Modifier.size(width = 114.dp, height = 66.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
               GlideImage(
                   model = File(video.path),
                   contentDescription = "Thumbnail",
@@ -1542,7 +2031,40 @@ fun PremiumVideoListCard(
               ) { requestBuilder ->
                   requestBuilder
                       .diskCacheStrategy(DiskCacheStrategy.ALL)
-                      .override(300) 
+                      .override(300)
+              }
+
+              if (isFavorite || isNew) {
+                Row(
+                    modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                  if (isFavorite) {
+                    Box(
+                        modifier = Modifier
+                            .size(17.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.65f)),
+                        contentAlignment = Alignment.Center) {
+                      Icon(
+                          imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_heart_filled),
+                          contentDescription = null,
+                          tint = Color(0xFFF43F5E),
+                          modifier = Modifier.size(10.dp))
+                    }
+                  }
+                  if (isNew) {
+                    Text(
+                        text = stringResource(R.string.home_badge_new),
+                        color = Color.White,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.primary)
+                            .padding(horizontal = 4.dp, vertical = 1.dp))
+                  }
+                }
               }
 
               Text(
@@ -1552,9 +2074,24 @@ fun PremiumVideoListCard(
                   fontWeight = FontWeight.Bold,
                   modifier =
                       Modifier.align(Alignment.BottomEnd)
-                          .padding(4.dp)
-                          .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
+                          .padding(bottom = if (watchedProgress > 0.01f) 6.dp else 4.dp, end = 4.dp)
+                          .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(4.dp))
                           .padding(horizontal = 4.dp, vertical = 1.dp))
+
+              if (watchedProgress > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.White.copy(alpha = 0.25f))) {
+                  Box(
+                      modifier = Modifier
+                          .fillMaxHeight()
+                          .fillMaxWidth(watchedProgress.coerceIn(0f, 1f))
+                          .background(MaterialTheme.colorScheme.primary))
+                }
+              }
             }
 
         Spacer(modifier = Modifier.width(12.dp))
@@ -1573,13 +2110,11 @@ fun PremiumVideoListCard(
           Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier =
-                    Modifier.background(
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                            shape = RoundedCornerShape(5.dp))
+                    Modifier.background(color = resBg, shape = RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)) {
                   Text(
                       text = resolution,
-                      color = MaterialTheme.colorScheme.primary,
+                      color = resFg,
                       fontSize = 10.sp,
                       fontWeight = FontWeight.Bold)
                 }
@@ -1588,7 +2123,7 @@ fun PremiumVideoListCard(
 
             Text(
                 text = stringResource(R.string.home_meta_format, size, folderName),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -1597,11 +2132,29 @@ fun PremiumVideoListCard(
         }
 
         if (isSelected) {
-          Icon(
-              imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_check),
-              contentDescription = "Selected",
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.padding(end = 4.dp).size(20.dp))
+          Box(
+              modifier = Modifier
+                  .padding(start = 6.dp)
+                  .size(22.dp)
+                  .clip(CircleShape)
+                  .background(MaterialTheme.colorScheme.primary),
+              contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_check),
+                contentDescription = "Selected",
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(14.dp))
+          }
+        } else if (onMoreClick != null) {
+          IconButton(
+              onClick = onMoreClick,
+              modifier = Modifier.size(36.dp)) {
+            Icon(
+                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_dots_vertical),
+                contentDescription = stringResource(R.string.home_cd_more_options),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                modifier = Modifier.size(18.dp))
+          }
         }
       }
 }
@@ -1613,25 +2166,34 @@ fun CustomVideoGridCard(
     duration: String,
     isSelected: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    isFavorite: Boolean = false,
+    watchedProgress: Float = 0f,
+    isNew: Boolean = false,
+    onMoreClick: (() -> Unit)? = null
 ) {
   Card(
       modifier =
           Modifier.fillMaxWidth()
-              .shadow(if (isSelected) 8.dp else 2.dp, RoundedCornerShape(12.dp))
-              .clip(RoundedCornerShape(12.dp))
+              .clip(RoundedCornerShape(16.dp))
               .combinedClickable(onClick = onClick, onLongClick = onLongClick)
               .border(
-                  1.5.dp,
-                  if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                  RoundedCornerShape(12.dp)),
-      shape = RoundedCornerShape(12.dp),
+                  width = if (isSelected) 1.5.dp else 0.8.dp,
+                  color = if (isSelected) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                  shape = RoundedCornerShape(16.dp)),
+      shape = RoundedCornerShape(16.dp),
       colors =
           CardDefaults.cardColors(
-              containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))) {
+              containerColor =
+                  if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                  else MaterialTheme.colorScheme.surfaceContainer)) {
         Column {
-          Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.DarkGray)) {
-            
+          Box(
+              modifier = Modifier
+                  .fillMaxWidth()
+                  .aspectRatio(16f / 9f)
+                  .background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
             GlideImage(
                 model = File(video.path),
                 contentDescription = "Thumbnail",
@@ -1640,7 +2202,40 @@ fun CustomVideoGridCard(
             ) { requestBuilder ->
                 requestBuilder
                     .diskCacheStrategy(DiskCacheStrategy.ALL)
-                    .override(400) 
+                    .override(400)
+            }
+
+            if (isFavorite || isNew) {
+              Row(
+                  modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  verticalAlignment = Alignment.CenterVertically) {
+                if (isFavorite) {
+                  Box(
+                      modifier = Modifier
+                          .size(19.dp)
+                          .clip(CircleShape)
+                          .background(Color.Black.copy(alpha = 0.65f)),
+                      contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_heart_filled),
+                        contentDescription = null,
+                        tint = Color(0xFFF43F5E),
+                        modifier = Modifier.size(11.dp))
+                  }
+                }
+                if (isNew) {
+                  Text(
+                      text = stringResource(R.string.home_badge_new),
+                      color = Color.White,
+                      fontSize = 8.sp,
+                      fontWeight = FontWeight.ExtraBold,
+                      modifier = Modifier
+                          .clip(RoundedCornerShape(4.dp))
+                          .background(MaterialTheme.colorScheme.primary)
+                          .padding(horizontal = 4.dp, vertical = 1.dp))
+                }
+              }
             }
 
             Text(
@@ -1650,29 +2245,52 @@ fun CustomVideoGridCard(
                 fontWeight = FontWeight.Bold,
                 modifier =
                     Modifier.align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp, vertical = 2.dp))
+                        .padding(bottom = if (watchedProgress > 0.01f) 7.dp else 6.dp, end = 6.dp)
+                        .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.dp))
+
+            if (watchedProgress > 0.01f) {
+              Box(
+                  modifier = Modifier
+                      .align(Alignment.BottomStart)
+                      .fillMaxWidth()
+                      .height(3.dp)
+                      .background(Color.White.copy(alpha = 0.25f))) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(watchedProgress.coerceIn(0f, 1f))
+                        .background(MaterialTheme.colorScheme.primary))
+              }
+            }
 
             if (isSelected) {
               Box(
                   modifier =
                       Modifier.fillMaxSize()
-                          .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)))
-              Icon(
-                  imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_check),
-                  contentDescription = "Selected",
-                  tint = MaterialTheme.colorScheme.onPrimary,
-                  modifier =
-                      Modifier.align(Alignment.TopEnd)
-                          .padding(6.dp)
-                          .background(MaterialTheme.colorScheme.primary, CircleShape)
-                          .padding(4.dp)
-                          .size(16.dp))
+                          .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)))
+              Box(
+                  modifier = Modifier
+                      .align(Alignment.TopEnd)
+                      .padding(6.dp)
+                      .size(22.dp)
+                      .clip(CircleShape)
+                      .background(MaterialTheme.colorScheme.primary),
+                  contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_check),
+                    contentDescription = "Selected",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(14.dp))
+              }
             }
           }
 
-          Column(modifier = Modifier.padding(10.dp)) {
+          Row(
+              modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = if (onMoreClick != null && !isSelected) 2.dp else 10.dp),
+              verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = video.title,
                 fontWeight = FontWeight.SemiBold,
@@ -1680,7 +2298,19 @@ fun CustomVideoGridCard(
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 lineHeight = 16.sp,
-                overflow = TextOverflow.Ellipsis)
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f))
+            if (onMoreClick != null && !isSelected) {
+              IconButton(
+                  onClick = onMoreClick,
+                  modifier = Modifier.size(28.dp)) {
+                Icon(
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_dots_vertical),
+                    contentDescription = stringResource(R.string.home_cd_more_options),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    modifier = Modifier.size(16.dp))
+              }
+            }
           }
         }
       }
@@ -1694,25 +2324,35 @@ fun CustomVideoLargeCard(
     size: String,
     isSelected: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    isFavorite: Boolean = false,
+    watchedProgress: Float = 0f,
+    isNew: Boolean = false,
+    onMoreClick: (() -> Unit)? = null
 ) {
   val folderName = File(video.path).parentFile?.name ?: stringResource(R.string.home_unknown_folder)
 
   Card(
       modifier =
           Modifier.fillMaxWidth()
-              .shadow(if (isSelected) 10.dp else 4.dp, RoundedCornerShape(16.dp))
-              .clip(RoundedCornerShape(16.dp))
+              .clip(RoundedCornerShape(18.dp))
               .combinedClickable(onClick = onClick, onLongClick = onLongClick)
               .border(
-                  2.dp,
-                  if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                  RoundedCornerShape(16.dp)),
-      shape = RoundedCornerShape(16.dp),
-      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                  width = if (isSelected) 1.5.dp else 0.8.dp,
+                  color = if (isSelected) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                  shape = RoundedCornerShape(18.dp)),
+      shape = RoundedCornerShape(18.dp),
+      colors = CardDefaults.cardColors(
+          containerColor =
+              if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+              else MaterialTheme.colorScheme.surfaceContainer)) {
         Column {
-          Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.DarkGray)) {
-            
+          Box(
+              modifier = Modifier
+                  .fillMaxWidth()
+                  .aspectRatio(16f / 9f)
+                  .background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
             GlideImage(
                 model = File(video.path),
                 contentDescription = "Thumbnail",
@@ -1721,28 +2361,81 @@ fun CustomVideoLargeCard(
             ) { requestBuilder ->
                 requestBuilder
                     .diskCacheStrategy(DiskCacheStrategy.ALL)
-                    .override(600) 
+                    .override(600)
+            }
+
+            if (isFavorite || isNew) {
+              Row(
+                  modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  verticalAlignment = Alignment.CenterVertically) {
+                if (isFavorite) {
+                  Box(
+                      modifier = Modifier
+                          .size(24.dp)
+                          .clip(CircleShape)
+                          .background(Color.Black.copy(alpha = 0.65f)),
+                      contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_heart_filled),
+                        contentDescription = null,
+                        tint = Color(0xFFF43F5E),
+                        modifier = Modifier.size(13.dp))
+                  }
+                }
+                if (isNew) {
+                  Text(
+                      text = stringResource(R.string.home_badge_new),
+                      color = Color.White,
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.ExtraBold,
+                      modifier = Modifier
+                          .clip(RoundedCornerShape(6.dp))
+                          .background(MaterialTheme.colorScheme.primary)
+                          .padding(horizontal = 6.dp, vertical = 2.dp))
+                }
+              }
+            }
+
+            if (watchedProgress > 0.01f) {
+              Box(
+                  modifier = Modifier
+                      .align(Alignment.BottomStart)
+                      .fillMaxWidth()
+                      .height(3.5.dp)
+                      .background(Color.White.copy(alpha = 0.25f))) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(watchedProgress.coerceIn(0f, 1f))
+                        .background(MaterialTheme.colorScheme.primary))
+              }
             }
 
             if (isSelected) {
               Box(
                   modifier =
                       Modifier.fillMaxSize()
-                          .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)))
-              Icon(
-                  imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_check),
-                  contentDescription = "Selected",
-                  tint = MaterialTheme.colorScheme.onPrimary,
-                  modifier =
-                      Modifier.align(Alignment.TopEnd)
-                          .padding(12.dp)
-                          .background(MaterialTheme.colorScheme.primary, CircleShape)
-                          .padding(4.dp))
+                          .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)))
+              Box(
+                  modifier = Modifier
+                      .align(Alignment.TopEnd)
+                      .padding(12.dp)
+                      .size(26.dp)
+                      .clip(CircleShape)
+                      .background(MaterialTheme.colorScheme.primary),
+                  contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_check),
+                    contentDescription = "Selected",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(16.dp))
+              }
             }
           }
 
           Row(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
               verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                   Text(
@@ -1770,20 +2463,36 @@ fun CustomVideoLargeCard(
                     Text(
                         text = stringResource(R.string.home_meta_format, size, folderName),
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
                   }
                 }
 
+                if (onMoreClick != null && !isSelected) {
+                  IconButton(
+                      onClick = onMoreClick,
+                      modifier = Modifier.size(38.dp)) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_dots_vertical),
+                        contentDescription = stringResource(R.string.home_cd_more_options),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp))
+                  }
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
                 Box(
                     modifier =
-                        Modifier.size(44.dp)
+                        Modifier.size(42.dp)
                             .background(MaterialTheme.colorScheme.primary, CircleShape),
                     contentAlignment = Alignment.Center) {
                       Icon(
-                          imageVector = Icons.Default.PlayArrow,
+                          imageVector = Icons.Rounded.PlayArrow,
                           contentDescription = null,
                           tint = MaterialTheme.colorScheme.onPrimary,
-                          modifier = Modifier.size(24.dp))
+                          modifier = Modifier.size(22.dp))
                     }
               }
         }
@@ -1814,8 +2523,6 @@ fun HomeContentSegment(
     modifier: Modifier = Modifier,
     icon: @Composable (Color, Float) -> Unit
 ) {
-  // Same animation design as MusicScreen's TabItem: animated tint plus a
-  // low-bouncy spring icon pop when the segment becomes active.
   val contentColor by
       animateColorAsState(
           targetValue =
@@ -1846,32 +2553,59 @@ fun HomeContentSegment(
       }
 }
 
+@OptIn(ExperimentalGlideComposeApi::class)
 @Composable
 fun HomeFolderListCard(folder: FolderItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
   Surface(
       onClick = onClick,
       modifier = modifier
           .fillMaxWidth()
-          .heightIn(min = 72.dp, max = 76.dp),
+          .heightIn(min = 72.dp, max = 78.dp),
       shape = RoundedCornerShape(16.dp),
       color = MaterialTheme.colorScheme.surfaceContainer,
       border = BorderStroke(
-          1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))) {
+          0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
           Box(
               modifier =
-                  Modifier.size(46.dp)
+                  Modifier.size(width = 60.dp, height = 46.dp)
                       .clip(RoundedCornerShape(12.dp))
                       .background(
                           MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
               contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_folder),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp))
+                if (folder.firstVideoPath.isNotEmpty()) {
+                  GlideImage(
+                      model = File(folder.firstVideoPath),
+                      contentDescription = null,
+                      contentScale = ContentScale.Crop,
+                      modifier = Modifier.fillMaxSize()) { requestBuilder ->
+                    requestBuilder
+                        .diskCacheStrategy(DiskCacheStrategy.ALL)
+                        .override(200)
+                  }
+                  Box(
+                      modifier = Modifier
+                          .align(Alignment.BottomEnd)
+                          .padding(3.dp)
+                          .size(16.dp)
+                          .clip(CircleShape)
+                          .background(Color.Black.copy(alpha = 0.65f)),
+                      contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_folder),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(10.dp))
+                  }
+                } else {
+                  Icon(
+                      imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_folder),
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(24.dp))
+                }
               }
 
           Spacer(modifier = Modifier.width(12.dp))
@@ -1897,7 +2631,7 @@ fun HomeFolderListCard(folder: FolderItem, onClick: () -> Unit, modifier: Modifi
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
                     .padding(horizontal = 8.dp, vertical = 2.dp))
           }
 

@@ -26,18 +26,30 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NearMe
+import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -45,6 +57,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vidmax.player.R
@@ -60,6 +73,12 @@ import com.vidmax.player.ui.screen.tools.VideoToMp3ToolScreen
 import com.vidmax.player.ui.screen.tools.VideoTrimmerToolScreen
 import com.vidmax.player.viewmodel.LibraryViewModel
 
+sealed class ToolLaunchRequest {
+    data class SendFiles(val videoPaths: List<String>) : ToolLaunchRequest()
+    data class VideoToMp3(val videoPath: String) : ToolLaunchRequest()
+    data class TrimVideo(val videoPath: String) : ToolLaunchRequest()
+}
+
 private enum class ToolRoute {
     SEND,
     RECEIVE,
@@ -72,12 +91,22 @@ private enum class ToolRoute {
 }
 
 private val AccentBlue = Color(0xFF3B82F6)
-private val AccentEmerald = Color(0xFF10B981)
-private val AccentIndigo = Color(0xFF6366F1)
-private val AccentAmber = Color(0xFFF59E0B)
-private val AccentRose = Color(0xFFF43F5E)
-private val AccentCyan = Color(0xFF06B6D4)
-private val AccentSky = Color(0xFF0EA5E9)
+private val SendStart = Color(0xFF3B82F6)
+private val SendEnd = Color(0xFF1D4ED8)
+private val ReceiveStart = Color(0xFF10B981)
+private val ReceiveEnd = Color(0xFF059669)
+private val Mp3Start = Color(0xFF8B5CF6)
+private val Mp3End = Color(0xFF6366F1)
+private val TrimStart = Color(0xFFF59E0B)
+private val TrimEnd = Color(0xFFD97706)
+private val MuteStart = Color(0xFFF43F5E)
+private val MuteEnd = Color(0xFFE11D48)
+private val VaultStart = Color(0xFF10B981)
+private val VaultEnd = Color(0xFF047857)
+private val CleanerStart = Color(0xFF06B6D4)
+private val CleanerEnd = Color(0xFF0284C7)
+private val InspectorStart = Color(0xFF38BDF8)
+private val InspectorEnd = Color(0xFF2563EB)
 
 /**
  * Dedicated Tools Panel containing only genuine media & file utilities:
@@ -88,12 +117,41 @@ private val AccentSky = Color(0xFF0EA5E9)
 fun ToolsScreen(
     viewModel: LibraryViewModel,
     onPlayVideo: (List<VideoItem>, Int) -> Unit,
-    onPlayAudio: (List<AudioItem>, Int) -> Unit
+    onPlayAudio: (List<AudioItem>, Int) -> Unit,
+    launchRequest: ToolLaunchRequest? = null,
+    onLaunchConsumed: () -> Unit = {}
 ) {
     var activeTool by rememberSaveable { mutableStateOf<ToolRoute?>(null) }
+    var preselectedPaths by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    val closeActiveTool = {
+        activeTool = null
+        preselectedPaths = emptyList()
+    }
+
+    LaunchedEffect(launchRequest) {
+        when (launchRequest) {
+            is ToolLaunchRequest.SendFiles -> {
+                preselectedPaths = launchRequest.videoPaths
+                activeTool = ToolRoute.SEND
+                onLaunchConsumed()
+            }
+            is ToolLaunchRequest.VideoToMp3 -> {
+                preselectedPaths = listOf(launchRequest.videoPath)
+                activeTool = ToolRoute.VIDEO_TO_MP3
+                onLaunchConsumed()
+            }
+            is ToolLaunchRequest.TrimVideo -> {
+                preselectedPaths = listOf(launchRequest.videoPath)
+                activeTool = ToolRoute.TRIMMER
+                onLaunchConsumed()
+            }
+            null -> Unit
+        }
+    }
 
     BackHandler(enabled = activeTool != null) {
-        activeTool = null
+        closeActiveTool()
     }
 
     AnimatedContent(
@@ -108,42 +166,48 @@ fun ToolsScreen(
         when (route) {
             ToolRoute.SEND -> FileSendToolScreen(
                 viewModel = viewModel,
-                onBack = { activeTool = null }
+                onBack = closeActiveTool,
+                initialVideoPaths = preselectedPaths
             )
             ToolRoute.RECEIVE -> FileReceiveToolScreen(
                 viewModel = viewModel,
-                onBack = { activeTool = null },
+                onBack = closeActiveTool,
                 onPlayVideo = onPlayVideo,
                 onPlayAudio = onPlayAudio
             )
             ToolRoute.VIDEO_TO_MP3 -> VideoToMp3ToolScreen(
                 viewModel = viewModel,
-                onBack = { activeTool = null },
-                onPlayAudio = onPlayAudio
+                onBack = closeActiveTool,
+                onPlayAudio = onPlayAudio,
+                initialVideoPath = preselectedPaths.firstOrNull()
             )
             ToolRoute.TRIMMER -> VideoTrimmerToolScreen(
                 viewModel = viewModel,
-                onBack = { activeTool = null },
-                onPlayVideo = onPlayVideo
+                onBack = closeActiveTool,
+                onPlayVideo = onPlayVideo,
+                initialVideoPath = preselectedPaths.firstOrNull()
             )
             ToolRoute.MUTE -> VideoMuteToolScreen(
                 viewModel = viewModel,
-                onBack = { activeTool = null },
+                onBack = closeActiveTool,
                 onPlayVideo = onPlayVideo
             )
             ToolRoute.VAULT -> PrivateVaultToolScreen(
                 viewModel = viewModel,
-                onBack = { activeTool = null }
+                onBack = closeActiveTool
             )
             ToolRoute.CLEANER -> StorageCleanerToolScreen(
                 viewModel = viewModel,
-                onBack = { activeTool = null }
+                onBack = closeActiveTool
             )
             ToolRoute.INSPECTOR -> MediaInspectorToolScreen(
                 viewModel = viewModel,
-                onBack = { activeTool = null }
+                onBack = closeActiveTool
             )
-            null -> ToolsHubContent(onOpenTool = { activeTool = it })
+            null -> ToolsHubContent(onOpenTool = {
+                preselectedPaths = emptyList()
+                activeTool = it
+            })
         }
     }
 }
@@ -215,16 +279,18 @@ private fun ToolsHubContent(onOpenTool: (ToolRoute) -> Unit) {
                 TransferActionCard(
                     title = stringResource(R.string.tools_send_title),
                     subtitle = stringResource(R.string.tools_send_sub),
-                    iconRes = R.drawable.ic_tabler_send,
-                    accentColor = AccentBlue,
+                    icon = Icons.Rounded.NearMe,
+                    startColor = SendStart,
+                    endColor = SendEnd,
                     onClick = { onOpenTool(ToolRoute.SEND) },
                     modifier = Modifier.weight(1f)
                 )
                 TransferActionCard(
                     title = stringResource(R.string.tools_receive_title),
                     subtitle = stringResource(R.string.tools_receive_sub),
-                    iconRes = R.drawable.ic_tabler_download,
-                    accentColor = AccentEmerald,
+                    icon = Icons.Rounded.FileDownload,
+                    startColor = ReceiveStart,
+                    endColor = ReceiveEnd,
                     onClick = { onOpenTool(ToolRoute.RECEIVE) },
                     modifier = Modifier.weight(1f)
                 )
@@ -238,24 +304,27 @@ private fun ToolsHubContent(onOpenTool: (ToolRoute) -> Unit) {
                 ToolRow(
                     title = stringResource(R.string.tools_mp3_title),
                     subtitle = stringResource(R.string.tools_mp3_sub),
-                    iconRes = R.drawable.ic_tabler_file_music,
-                    accentColor = AccentIndigo,
+                    icon = Icons.Rounded.AudioFile,
+                    startColor = Mp3Start,
+                    endColor = Mp3End,
                     onClick = { onOpenTool(ToolRoute.VIDEO_TO_MP3) }
                 )
                 ToolDivider()
                 ToolRow(
                     title = stringResource(R.string.tools_trim_title),
                     subtitle = stringResource(R.string.tools_trim_sub),
-                    iconRes = R.drawable.ic_tabler_scissors,
-                    accentColor = AccentAmber,
+                    icon = Icons.Rounded.ContentCut,
+                    startColor = TrimStart,
+                    endColor = TrimEnd,
                     onClick = { onOpenTool(ToolRoute.TRIMMER) }
                 )
                 ToolDivider()
                 ToolRow(
                     title = stringResource(R.string.tools_mute_title),
                     subtitle = stringResource(R.string.tools_mute_sub),
-                    iconRes = R.drawable.ic_tabler_volume_off,
-                    accentColor = AccentRose,
+                    icon = Icons.Rounded.VolumeOff,
+                    startColor = MuteStart,
+                    endColor = MuteEnd,
                     onClick = { onOpenTool(ToolRoute.MUTE) }
                 )
             }
@@ -268,24 +337,27 @@ private fun ToolsHubContent(onOpenTool: (ToolRoute) -> Unit) {
                 ToolRow(
                     title = stringResource(R.string.tools_vault_title),
                     subtitle = stringResource(R.string.tools_vault_sub),
-                    iconRes = R.drawable.ic_tabler_shield_lock,
-                    accentColor = AccentEmerald,
+                    icon = Icons.Rounded.Lock,
+                    startColor = VaultStart,
+                    endColor = VaultEnd,
                     onClick = { onOpenTool(ToolRoute.VAULT) }
                 )
                 ToolDivider()
                 ToolRow(
                     title = stringResource(R.string.tools_cleaner_title),
                     subtitle = stringResource(R.string.tools_cleaner_sub),
-                    iconRes = R.drawable.ic_tabler_sparkles,
-                    accentColor = AccentCyan,
+                    icon = Icons.Rounded.AutoAwesome,
+                    startColor = CleanerStart,
+                    endColor = CleanerEnd,
                     onClick = { onOpenTool(ToolRoute.CLEANER) }
                 )
                 ToolDivider()
                 ToolRow(
                     title = stringResource(R.string.tools_inspector_title),
                     subtitle = stringResource(R.string.tools_inspector_sub),
-                    iconRes = R.drawable.ic_tabler_file_analytics,
-                    accentColor = AccentSky,
+                    icon = Icons.Rounded.Analytics,
+                    startColor = InspectorStart,
+                    endColor = InspectorEnd,
                     onClick = { onOpenTool(ToolRoute.INSPECTOR) }
                 )
             }
@@ -294,11 +366,42 @@ private fun ToolsHubContent(onOpenTool: (ToolRoute) -> Unit) {
 }
 
 @Composable
+private fun ToolIconBadge(
+    icon: ImageVector,
+    startColor: Color,
+    endColor: Color,
+    boxSize: Dp,
+    cornerRadius: Dp,
+    iconSize: Dp
+) {
+    Box(
+        modifier = Modifier
+            .size(boxSize)
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(Brush.linearGradient(listOf(startColor, endColor)))
+            .border(
+                width = 0.8.dp,
+                color = Color.White.copy(alpha = 0.22f),
+                shape = RoundedCornerShape(cornerRadius)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+@Composable
 private fun TransferActionCard(
     title: String,
     subtitle: String,
-    iconRes: Int,
-    accentColor: Color,
+    icon: ImageVector,
+    startColor: Color,
+    endColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -320,20 +423,14 @@ private fun TransferActionCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top
         ) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(accentColor.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = ImageVector.vectorResource(iconRes),
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(23.dp)
-                )
-            }
+            ToolIconBadge(
+                icon = icon,
+                startColor = startColor,
+                endColor = endColor,
+                boxSize = 48.dp,
+                cornerRadius = 15.dp,
+                iconSize = 24.dp
+            )
             Icon(
                 imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_chevron_right),
                 contentDescription = null,
@@ -412,7 +509,7 @@ private fun ToolGroupCard(content: @Composable () -> Unit) {
 @Composable
 private fun ToolDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+        modifier = Modifier.padding(start = 74.dp, end = 16.dp),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
     )
 }
@@ -421,32 +518,27 @@ private fun ToolDivider() {
 private fun ToolRow(
     title: String,
     subtitle: String,
-    iconRes: Int,
-    accentColor: Color,
+    icon: ImageVector,
+    startColor: Color,
+    endColor: Color,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 60.dp)
+            .heightIn(min = 64.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(accentColor.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = ImageVector.vectorResource(iconRes),
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-                tint = accentColor
-            )
-        }
+        ToolIconBadge(
+            icon = icon,
+            startColor = startColor,
+            endColor = endColor,
+            boxSize = 44.dp,
+            cornerRadius = 14.dp,
+            iconSize = 22.dp
+        )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
