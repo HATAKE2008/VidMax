@@ -238,4 +238,53 @@
     <string name="main_tab_online">অনলাইন</string>
     <string name="main_tab_tools">টুলস</string>
     <string name="main_default_artist">ভাইব মিউজিক</string>
+
+    <!-- HomeScreen Smart Filters, Actions & Vault Quick Hide -->
+    <string name="home_filter_all">সব</string>
+    <string name="home_filter_favorites">পছন্দের</string>
+    <string name="home_filter_new">নতুন</string>
+    <string name="home_filter_hd">HD / 4K</string>
+    <string name="home_filter_unwatched">অদেখা</string>
+    <string name="home_filter_large">বড়</string>
+    <string name="home_shuffle">শাফল</string>
+    <string name="home_filter_empty_title">এই ফিল্টারে কোনো ভিডিও নেই</string>
+    <string name="home_filter_empty_subtitle">সব ভিডিও দেখতে ফিল্টার পরিবর্তন করুন।</string>
+    <string name="home_filter_show_all">সব দেখুন</string>
+    <string name="home_badge_new">নতুন</string>
+    <string name="home_time_left">%1$s বাকি</string>
+
+    <string name="home_action_copy">কপি</string>
+    <string name="home_action_move">সরান</string>
+    <string name="home_action_rename">রিনেম</string>
+    <string name="home_action_playlist">প্লেলিস্ট</string>
+    <string name="home_action_vault">ভল্ট</string>
+    <string name="home_action_delete">মুছুন</string>
+
+    <string name="home_menu_hide_vault">প্রাইভেট ভল্টে হাইড করুন</string>
+    <string name="home_menu_send_localsend">LocalSend দিয়ে পাঠান</string>
+    <string name="home_menu_convert_mp3">MP3-তে রূপান্তর</string>
+    <string name="home_menu_trim_video">ভিডিও কাটুন</string>
+    <string name="home_menu_add_favorites">পছন্দের তালিকায় যোগ করুন</string>
+    <string name="home_menu_remove_favorites">পছন্দের তালিকা থেকে সরান</string>
+
+    <string name="home_toast_added_favorites">পছন্দের তালিকায় যোগ হয়েছে</string>
+    <string name="home_toast_removed_favorites">পছন্দের তালিকা থেকে সরানো হয়েছে</string>
+
+    <string name="home_vault_dialog_title">প্রাইভেট ভল্টে হাইড করুন</string>
+    <string name="home_vault_dialog_desc">%1$d টি ভিডিও ফোন থেকে নিরাপদে হাইড করতে ভল্ট পিন দিন।</string>
+    <string name="home_vault_setup_desc">%1$d টি ভিডিও নিরাপদে হাইড করতে ৪–৬ সংখ্যার ভল্ট পিন তৈরি করুন।</string>
+    <string name="home_vault_pin_label">ভল্ট পিন (৪–৬ সংখ্যা)</string>
+    <string name="home_vault_confirm_pin_label">পিন নিশ্চিত করুন</string>
+    <string name="home_vault_hiding">প্রাইভেট ভল্টে সরানো হচ্ছে…</string>
+    <string name="home_vault_hide_btn">হাইড করুন</string>
+
+    <string name="home_stats_folders_videos">%1$d ফোল্ডার • %2$d ভিডিও</string>
+    <plurals name="home_stats_playlists">
+        <item quantity="one">%1$d প্লেলিস্ট</item>
+        <item quantity="other">%1$d প্লেলিস্ট</item>
+    </plurals>
+
+    <string name="recent_header_count">সম্প্রতি চালানো (%1$d)</string>
+    <string name="recent_play_all">সব চালান</string>
+    <string name="recent_clear_btn">মুছুন</string>
 </resources>

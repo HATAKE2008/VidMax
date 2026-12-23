@@ -147,7 +147,8 @@ private fun QrCard(url: String, caption: String) {
 @Composable
 fun FileSendToolScreen(
     viewModel: LibraryViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialVideoPaths: List<String> = emptyList()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -156,6 +157,26 @@ fun FileSendToolScreen(
 
     var selectedTab by remember { mutableStateOf(0) } // 0 = Nearby (LocalSend), 1 = Link / QR
     val selectedFiles = remember { mutableStateListOf<SendFileItem>() }
+    var initialConsumed by remember(initialVideoPaths) { mutableStateOf(false) }
+
+    LaunchedEffect(initialVideoPaths, allVideos) {
+        if (!initialConsumed && initialVideoPaths.isNotEmpty()) {
+            initialVideoPaths.forEach { path ->
+                val f = File(path)
+                if (f.exists() && selectedFiles.none { it.file?.absolutePath == f.absolutePath }) {
+                    selectedFiles.add(
+                        SendFileItem(
+                            fileName = f.name,
+                            sizeBytes = f.length(),
+                            mimeType = guessMimeType(f.name),
+                            file = f
+                        )
+                    )
+                }
+            }
+            initialConsumed = true
+        }
+    }
     var showVideoPicker by remember { mutableStateOf(false) }
     var showManualIpDialog by remember { mutableStateOf(false) }
     var manualIpText by remember { mutableStateOf("") }

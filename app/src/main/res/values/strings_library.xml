@@ -238,4 +238,53 @@
     <string name="main_tab_online">Online</string>
     <string name="main_tab_tools">Tools</string>
     <string name="main_default_artist">Vibe Music</string>
+
+    <!-- HomeScreen Smart Filters, Actions & Vault Quick Hide -->
+    <string name="home_filter_all">All</string>
+    <string name="home_filter_favorites">Favorites</string>
+    <string name="home_filter_new">New</string>
+    <string name="home_filter_hd">HD / 4K</string>
+    <string name="home_filter_unwatched">Unwatched</string>
+    <string name="home_filter_large">Large</string>
+    <string name="home_shuffle">Shuffle</string>
+    <string name="home_filter_empty_title">No videos match this filter</string>
+    <string name="home_filter_empty_subtitle">Try switching back to see all your videos.</string>
+    <string name="home_filter_show_all">Show all</string>
+    <string name="home_badge_new">NEW</string>
+    <string name="home_time_left">%1$s left</string>
+
+    <string name="home_action_copy">Copy</string>
+    <string name="home_action_move">Move</string>
+    <string name="home_action_rename">Rename</string>
+    <string name="home_action_playlist">Playlist</string>
+    <string name="home_action_vault">Vault</string>
+    <string name="home_action_delete">Delete</string>
+
+    <string name="home_menu_hide_vault">Hide in Private Vault</string>
+    <string name="home_menu_send_localsend">Send via LocalSend</string>
+    <string name="home_menu_convert_mp3">Convert to MP3</string>
+    <string name="home_menu_trim_video">Trim video</string>
+    <string name="home_menu_add_favorites">Add to Favorites</string>
+    <string name="home_menu_remove_favorites">Remove from Favorites</string>
+
+    <string name="home_toast_added_favorites">Added to Favorites</string>
+    <string name="home_toast_removed_favorites">Removed from Favorites</string>
+
+    <string name="home_vault_dialog_title">Hide in Private Vault</string>
+    <string name="home_vault_dialog_desc">Enter your Vault PIN to securely hide %1$d video(s) from your device.</string>
+    <string name="home_vault_setup_desc">Create a 4–6 digit Vault PIN to hide %1$d video(s) securely.</string>
+    <string name="home_vault_pin_label">Vault PIN (4–6 digits)</string>
+    <string name="home_vault_confirm_pin_label">Confirm PIN</string>
+    <string name="home_vault_hiding">Moving into Private Vault…</string>
+    <string name="home_vault_hide_btn">Hide</string>
+
+    <string name="home_stats_folders_videos">%1$d folders • %2$d videos</string>
+    <plurals name="home_stats_playlists">
+        <item quantity="one">%1$d playlist</item>
+        <item quantity="other">%1$d playlists</item>
+    </plurals>
+
+    <string name="recent_header_count">Recently played (%1$d)</string>
+    <string name="recent_play_all">Play all</string>
+    <string name="recent_clear_btn">Clear</string>
 </resources>

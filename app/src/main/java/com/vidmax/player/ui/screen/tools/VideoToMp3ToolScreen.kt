@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -68,7 +69,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 fun VideoToMp3ToolScreen(
     viewModel: LibraryViewModel,
     onBack: () -> Unit,
-    onPlayAudio: (List<AudioItem>, Int) -> Unit
+    onPlayAudio: (List<AudioItem>, Int) -> Unit,
+    initialVideoPath: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -89,6 +91,26 @@ fun VideoToMp3ToolScreen(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var completedResult by remember { mutableStateOf<VideoToMp3Converter.ConvertResult.Success?>(null) }
     val cancelFlag = remember { AtomicBoolean(false) }
+
+    var initialConsumed by remember(initialVideoPath) { mutableStateOf(false) }
+    LaunchedEffect(initialVideoPath, allVideos) {
+        if (!initialConsumed && !initialVideoPath.isNullOrBlank()) {
+            val match = allVideos.firstOrNull { it.path == initialVideoPath }
+            val file = File(initialVideoPath)
+            if (match != null || file.exists()) {
+                sourcePath = initialVideoPath
+                sourceUri = null
+                sourceName = file.name
+                sourceDurationMs = match?.duration ?: 0L
+                sourceSizeBytes = match?.size ?: file.length()
+                sourceFolderName = match?.folderName ?: file.parentFile?.name.orEmpty()
+                outputName = file.nameWithoutExtension
+                completedResult = null
+                errorMsg = null
+            }
+            initialConsumed = true
+        }
+    }
 
     val docPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()

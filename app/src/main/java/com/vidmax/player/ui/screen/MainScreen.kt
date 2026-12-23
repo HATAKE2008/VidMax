@@ -127,6 +127,7 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
 
     var isSettingsOpen by rememberSaveable { mutableStateOf(false) }
     var isMusicPlayerOpen by rememberSaveable { mutableStateOf(false) }
+    var pendingToolLaunch by remember { mutableStateOf<ToolLaunchRequest?>(null) }
 
     // 🔄 Automatic update check on launch (GitHub releases), only when enabled
     var updateResult by remember { mutableStateOf<UpdateChecker.CheckResult?>(null) }
@@ -269,7 +270,13 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                             "Videos" -> HomeScreen(
                                 viewModel = viewModel,
                                 onVideoClick = handleVideoClick,
-                                onSettingsClick = { isSettingsOpen = true }
+                                onSettingsClick = { isSettingsOpen = true },
+                                onOpenTool = { req ->
+                                    pendingToolLaunch = req
+                                    selectedScreen = "Tools"
+                                    viewModel.closeFolder()
+                                    viewModel.closePlaylist()
+                                }
                             )
                             "Music" -> MusicScreen(
                                 viewModel = viewModel,
@@ -300,7 +307,9 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                                 onPlayAudio = { audioList, index ->
                                     playerViewModel.clearPlayer()
                                     viewModel.playAudioFromList(audioList, index)
-                                }
+                                },
+                                launchRequest = pendingToolLaunch,
+                                onLaunchConsumed = { pendingToolLaunch = null }
                             )
                         }
                     }
@@ -929,7 +938,7 @@ private fun UnifiedFloatingNavBar(
                     "Music" -> R.drawable.ic_music_ring
                     "Network" -> R.drawable.ic_tabler_server
                     "Online" -> R.drawable.ic_tabler_search
-                    "Tools" -> R.drawable.ic_tabler_tool
+                    "Tools" -> R.drawable.ic_nav_tools
                     else -> R.drawable.ic_video_library
                 }
                 val label = when (item.label) {
