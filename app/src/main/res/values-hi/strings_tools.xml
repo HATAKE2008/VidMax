@@ -1,22 +1,125 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- Tools screen -->
+    <!-- Tools Hub -->
     <string name="tools_title">टूल्स</string>
-    <string name="tools_subtitle">उपयोगी टूल और शॉर्टकट</string>
-    <string name="tools_section_utilities">उपयोगिताएँ</string>
-    <string name="tools_section_community">कम्युनिटी</string>
-    <string name="tools_settings_title">ऐप सेटिंग्स</string>
-    <string name="tools_settings_sub">थीम, प्लेबैक, स्टोरेज और बैकअप</string>
-    <string name="tools_network_title">नेटवर्क व स्ट्रीमिंग</string>
-    <string name="tools_network_sub">SMB, WebDAV, FTP और स्ट्रीम लिंक</string>
-    <string name="tools_storage_title">सभी फ़ाइलों की पहुँच</string>
-    <string name="tools_storage_enabled_sub">पूर्ण स्टोरेज एक्सेस चालू है</string>
-    <string name="tools_storage_disabled_sub">पूर्ण स्टोरेज एक्सेस देने के लिए टैप करें</string>
-    <string name="tools_updates_title">अपडेट जाँचें</string>
-    <string name="tools_telegram_title">टेलीग्राम चैनल</string>
-    <string name="tools_telegram_sub">अर्ली बिल्ड, फ़ीचर रिक्वेस्ट और बग रिपोर्ट</string>
-    <string name="tools_github_title">GitHub रिलीज़</string>
-    <string name="tools_github_sub">सोर्स कोड और रिलीज़ नोट्स</string>
-    <string name="tools_open_link_fail">लिंक नहीं खुल सका</string>
+    <string name="tools_subtitle">फ़ाइल ट्रांसफ़र, कन्वर्ट, हाइड और मैनेज टूल</string>
+    <string name="tools_section_transfer">फ़ाइल ट्रांसफ़र</string>
+    <string name="tools_section_media">मीडिया टूल</string>
+    <string name="tools_section_privacy">प्राइवेसी और स्टोरेज</string>
+
+    <!-- Shared -->
+    <string name="tools_back">वापस</string>
+    <string name="tools_cancel">रद्द करें</string>
+    <string name="tools_clear">साफ़ करें</string>
+    <string name="tools_copy_link">लिंक कॉपी करें</string>
+    <string name="tools_copied">क्लिपबोर्ड पर कॉपी हो गया</string>
+    <string name="tools_refresh">रीफ़्रेश</string>
+    <string name="tools_play">प्ले</string>
+    <string name="tools_share">शेयर</string>
+    <string name="tools_delete">हटाएँ</string>
+    <string name="tools_connect">कनेक्ट</string>
+    <string name="tools_pick_video">वीडियो चुनें</string>
+    <string name="tools_pick_videos">वीडियो चुनें</string>
+    <string name="tools_pick_files">कोई भी फ़ाइल</string>
+    <string name="tools_browse_file">फ़ाइल चुनें</string>
+    <string name="tools_select_source">सोर्स फ़ाइल चुनें</string>
+    <string name="tools_search_videos">वीडियो खोजें…</string>
+    <string name="tools_no_videos_found">कोई वीडियो नहीं मिला</string>
+    <string name="tools_add_selected_count">जोड़ें (%1$d)</string>
+    <string name="tools_wifi_needed">Wi-Fi या हॉटस्पॉट चालू करें</string>
+
+    <!-- LocalSend Send & Receive -->
+    <string name="tools_send_title">फ़ाइल भेजें</string>
+    <string name="tools_send_sub">LocalSend v2, लिंक और QR शेयर</string>
+    <string name="tools_send_selected_header">चयनित: %1$d फ़ाइलें · %2$s</string>
+    <string name="tools_send_pick_first">पहले कम से कम एक फ़ाइल चुनें</string>
+    <string name="tools_send_mode_nearby">नज़दीकी</string>
+    <string name="tools_send_mode_link">लिंक / QR</string>
+    <string name="tools_scan_lan">LAN स्कैन</string>
+    <string name="tools_no_devices_title">अभी कोई LocalSend डिवाइस नहीं मिला</string>
+    <string name="tools_no_devices_desc">उसी Wi-Fi/हॉटस्पॉट पर VidMax Receive या LocalSend ऐप खोलें, फिर रीफ़्रेश या LAN स्कैन दबाएँ।</string>
+    <string name="tools_manual_ip_title">IP से कनेक्ट करें</string>
+    <string name="tools_device_not_found">उस IP पर कोई LocalSend डिवाइस नहीं मिला</string>
+    <string name="tools_require_pin">PIN आवश्यक करें</string>
+    <string name="tools_enter_receiver_pin">रिसीवर PIN दर्ज करें</string>
+    <string name="tools_send_action">भेजें</string>
+    <string name="tools_link_qr_caption">किसी भी ब्राउज़र में स्कैन/खोलें · डाउनलोड: %1$d</string>
+    <string name="tools_waiting_accept">रिसीवर की मंज़ूरी की प्रतीक्षा…</string>
+    <string name="tools_transfer_done">ट्रांसफ़र पूरा हुआ</string>
+    <string name="tools_transfer_cancelled">ट्रांसफ़र रद्द हुआ</string>
+    <string name="tools_transfer_failed">ट्रांसफ़र विफल हुआ</string>
+
+    <string name="tools_receive_title">फ़ाइल प्राप्त करें</string>
+    <string name="tools_receive_sub">LocalSend या ब्राउज़र से लें</string>
+    <string name="tools_starting_server">लोकल सर्वर शुरू हो रहा है…</string>
+    <string name="tools_receive_visible_hint">उसी Wi-Fi/हॉटस्पॉट पर LocalSend और VidMax डिवाइस को दिखाई देगा। फ़ाइलें Downloads/VidMax में सहेजी जाएँगी।</string>
+    <string name="tools_quick_save">क्विक सेव</string>
+    <string name="tools_quick_save_sub">बिना पूछे आने वाली फ़ाइलें अपने-आप सेव करें</string>
+    <string name="tools_incoming_offer_title">%1$s से फ़ाइलें आ रही हैं</string>
+    <string name="tools_accept">स्वीकार करें</string>
+    <string name="tools_decline">अस्वीकार</string>
+    <string name="tools_receive_browser_title">ब्राउज़र से प्राप्त करें (QR)</string>
+    <string name="tools_receive_browser_sub">किसी भी फ़ोन या PC पर यह लिंक खोलकर फ़ाइल अपलोड करें</string>
+    <string name="tools_received_files_header">प्राप्त फ़ाइलें (%1$d)</string>
+
+    <!-- Video to MP3 -->
+    <string name="tools_mp3_title">वीडियो से MP3</string>
+    <string name="tools_mp3_sub">128–320 kbps MP3 ऑडियो निकालें</string>
+    <string name="tools_mp3_badge">Pure-Java LAME एन्कोडर</string>
+    <string name="tools_mp3_output_name">आउटपुट फ़ाइल नाम</string>
+    <string name="tools_mp3_bitrate">ऑडियो बिटरेट</string>
+    <string name="tools_mp3_convert_btn">MP3 में बदलें</string>
+    <string name="tools_mp3_converting">बदल रहा है… %1$d%%</string>
+    <string name="tools_mp3_done">MP3 सफलतापूर्वक सेव हुआ</string>
+
+    <!-- Video Trimmer & Mute -->
+    <string name="tools_trim_title">वीडियो ट्रिमर</string>
+    <string name="tools_trim_sub">क्वालिटी खोए बिना क्लिप काटें</string>
+    <string name="tools_trim_action">वीडियो ट्रिम करें</string>
+    <string name="tools_mute_title">वीडियो म्यूट करें</string>
+    <string name="tools_mute_sub">ऑडियो ट्रैक तुरंत हटाएँ</string>
+    <string name="tools_mute_action">ऑडियो हटाएँ</string>
+    <string name="tools_video_saved">वीडियो सेव हुआ</string>
+
+    <!-- Private Vault -->
+    <string name="tools_vault_title">प्राइवेट वॉल्ट</string>
+    <string name="tools_vault_sub">PIN लॉक से वीडियो और फ़ाइलें छिपाएँ</string>
+    <string name="tools_vault_count_sub">%1$d छिपी हुई फ़ाइलें</string>
+    <string name="tools_vault_locked_sub">PIN सुरक्षित · AES-256 हेडर लॉक</string>
+    <string name="tools_vault_storage_notice">फ़ाइलों को उनके फ़ोल्डर से छिपाने और वापस लाने के लिए All Files Access अनुमति दें।</string>
+    <string name="tools_vault_grant_access">अनुमति दें</string>
+    <string name="tools_vault_create_pin">4–6 अंकों का PIN बनाएँ</string>
+    <string name="tools_vault_confirm_pin">PIN दोबारा दर्ज करें</string>
+    <string name="tools_vault_enter_pin">वॉल्ट PIN दर्ज करें</string>
+    <string name="tools_vault_wrong_pin">गलत PIN</string>
+    <string name="tools_vault_pin_mismatch">PIN मेल नहीं खाते</string>
+    <string name="tools_vault_change_pin">PIN बदलें</string>
+    <string name="tools_vault_lock">वॉल्ट लॉक करें</string>
+    <string name="tools_vault_hide_videos">वीडियो छिपाएँ</string>
+    <string name="tools_vault_hide_files">फ़ाइल छिपाएँ</string>
+    <string name="tools_vault_unhide">अनहाइड</string>
+    <string name="tools_vault_hidden_toast">%1$d फ़ाइलें वॉल्ट में छिपाई गईं</string>
+    <string name="tools_vault_restored_toast">फ़ाइल वापस आ गई</string>
+    <string name="tools_vault_delete_title">स्थायी रूप से हटाएँ?</string>
+    <string name="tools_vault_empty_title">वॉल्ट खाली है</string>
+    <string name="tools_vault_empty_desc">छिपी हुई फ़ाइलें गैलरी और अन्य ऐप से गायब रहती हैं और डिस्क पर बिना अनएन्क्रिप्टेड कॉपी बनाए सीधे VidMax में चलती हैं।</string>
+
+    <!-- Duplicate & Large Cleaner -->
+    <string name="tools_cleaner_title">डुप्लीकेट और बड़ी फ़ाइल क्लीनर</string>
+    <string name="tools_cleaner_sub">समान कॉपी और बड़ी मीडिया फ़ाइलें खोजें</string>
+    <string name="tools_cleaner_scanning">स्कैन हो रहा है… %1$d%%</string>
+    <string name="tools_cleaner_tab_dups">डुप्लीकेट</string>
+    <string name="tools_cleaner_tab_large">बड़ी (50MB+)</string>
+    <string name="tools_cleaner_keep_one">अतिरिक्त कॉपी चुनें (1 रखें)</string>
+    <string name="tools_cleaner_no_dups">कोई डुप्लीकेट मीडिया नहीं मिला।</string>
+    <string name="tools_cleaner_no_large">50 MB से बड़ी कोई मीडिया फ़ाइल नहीं है।</string>
+    <string name="tools_cleaner_confirm_title">%1$d फ़ाइलें हटाएँ?</string>
+    <string name="tools_cleaner_confirm_desc">चयनित फ़ाइलें स्थायी रूप से हटेंगी और %1$s जगह खाली होगी।</string>
+    <string name="tools_cleaner_deleted_toast">%1$d फ़ाइलें हटाई गईं</string>
+
+    <!-- Media Inspector -->
+    <string name="tools_inspector_title">मीडिया इंस्पेक्टर</string>
+    <string name="tools_inspector_sub">कोडेक, रेज़ोल्यूशन, HDR, ट्रैक और SHA-256</string>
+    <string name="tools_copy_report">रिपोर्ट कॉपी करें</string>
 </resources>

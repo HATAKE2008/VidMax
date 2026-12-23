@@ -1,10 +1,13 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 package com.vidmax.player.ui.screen
 
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,21 +28,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
@@ -47,80 +46,113 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import com.vidmax.player.BuildConfig
 import com.vidmax.player.R
-import com.vidmax.player.ui.components.UpdateResultDialog
-import com.vidmax.player.utils.StorageAccess
-import com.vidmax.player.utils.UpdateChecker
-import kotlinx.coroutines.launch
+import com.vidmax.player.data.model.AudioItem
+import com.vidmax.player.data.model.VideoItem
+import com.vidmax.player.ui.screen.tools.FileReceiveToolScreen
+import com.vidmax.player.ui.screen.tools.FileSendToolScreen
+import com.vidmax.player.ui.screen.tools.MediaInspectorToolScreen
+import com.vidmax.player.ui.screen.tools.PrivateVaultToolScreen
+import com.vidmax.player.ui.screen.tools.StorageCleanerToolScreen
+import com.vidmax.player.ui.screen.tools.VideoMuteToolScreen
+import com.vidmax.player.ui.screen.tools.VideoToMp3ToolScreen
+import com.vidmax.player.ui.screen.tools.VideoTrimmerToolScreen
+import com.vidmax.player.viewmodel.LibraryViewModel
+
+private enum class ToolRoute {
+    SEND,
+    RECEIVE,
+    VIDEO_TO_MP3,
+    TRIMMER,
+    MUTE,
+    VAULT,
+    CLEANER,
+    INSPECTOR
+}
 
 /**
- * Tools hub: a calm grouped list of shortcuts that already exist in the app.
- * New utilities can be added as extra rows in the Utilities / Community cards.
+ * Dedicated Tools Panel containing only genuine media & file utilities:
+ * LocalSend v2 File Send/Receive, Video to MP3 (LAME), Private Vault (AES-256),
+ * Video Trimmer, Mute Video, Duplicate & Large File Cleaner, and Media Inspector.
  */
 @Composable
 fun ToolsScreen(
-    networkAvailable: Boolean,
-    onOpenSettings: () -> Unit,
-    onOpenNetwork: () -> Unit
+    viewModel: LibraryViewModel,
+    onPlayVideo: (List<VideoItem>, Int) -> Unit,
+    onPlayAudio: (List<AudioItem>, Int) -> Unit
 ) {
-    val context = LocalContext.current
+    var activeTool by rememberSaveable { mutableStateOf<ToolRoute?>(null) }
 
-    // Re-check storage access whenever the user returns from system settings.
-    val hostActivity = remember(context) { context as? ComponentActivity }
-    var resumeTick by remember { mutableStateOf(0) }
-    DisposableEffect(hostActivity) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
-        }
-        hostActivity?.lifecycle?.addObserver(observer)
-        onDispose { hostActivity?.lifecycle?.removeObserver(observer) }
-    }
-    val hasFullAccess = remember(context, resumeTick) {
-        StorageAccess.hasFullStorageAccess(context)
+    BackHandler(enabled = activeTool != null) {
+        activeTool = null
     }
 
-    var isCheckingUpdate by remember { mutableStateOf(false) }
-    var updateResult by remember { mutableStateOf<UpdateChecker.CheckResult?>(null) }
-    val scope = rememberCoroutineScope()
-    val openLinkFail = stringResource(R.string.tools_open_link_fail)
-
-    val openLink: (String) -> Unit = { url ->
-        runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    AnimatedContent(
+        targetState = activeTool,
+        transitionSpec = {
+            (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                scaleIn(initialScale = 0.97f, animationSpec = tween(220, easing = FastOutSlowInEasing)))
+                .togetherWith(fadeOut(tween(180, easing = FastOutSlowInEasing)))
+        },
+        label = "toolsRouteTransition"
+    ) { route ->
+        when (route) {
+            ToolRoute.SEND -> FileSendToolScreen(
+                viewModel = viewModel,
+                onBack = { activeTool = null }
             )
-        }.onFailure {
-            Toast.makeText(context, openLinkFail, Toast.LENGTH_SHORT).show()
+            ToolRoute.RECEIVE -> FileReceiveToolScreen(
+                viewModel = viewModel,
+                onBack = { activeTool = null },
+                onPlayVideo = onPlayVideo,
+                onPlayAudio = onPlayAudio
+            )
+            ToolRoute.VIDEO_TO_MP3 -> VideoToMp3ToolScreen(
+                viewModel = viewModel,
+                onBack = { activeTool = null },
+                onPlayAudio = onPlayAudio
+            )
+            ToolRoute.TRIMMER -> VideoTrimmerToolScreen(
+                viewModel = viewModel,
+                onBack = { activeTool = null },
+                onPlayVideo = onPlayVideo
+            )
+            ToolRoute.MUTE -> VideoMuteToolScreen(
+                viewModel = viewModel,
+                onBack = { activeTool = null },
+                onPlayVideo = onPlayVideo
+            )
+            ToolRoute.VAULT -> PrivateVaultToolScreen(
+                viewModel = viewModel,
+                onBack = { activeTool = null }
+            )
+            ToolRoute.CLEANER -> StorageCleanerToolScreen(
+                viewModel = viewModel,
+                onBack = { activeTool = null }
+            )
+            ToolRoute.INSPECTOR -> MediaInspectorToolScreen(
+                viewModel = viewModel,
+                onBack = { activeTool = null }
+            )
+            null -> ToolsHubContent(onOpenTool = { activeTool = it })
         }
     }
+}
 
-    val checkForUpdates: () -> Unit = {
-        if (!isCheckingUpdate) {
-            isCheckingUpdate = true
-            scope.launch {
-                val result = UpdateChecker.checkForUpdate()
-                isCheckingUpdate = false
-                updateResult = result
-            }
-        }
-    }
-
+@Composable
+private fun ToolsHubContent(onOpenTool: (ToolRoute) -> Unit) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 150.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp)
+                    .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 6.dp)
             ) {
                 Text(
                     text = stringResource(R.string.tools_title),
@@ -139,95 +171,167 @@ fun ToolsScreen(
             }
         }
 
-        item { ToolSectionHeader(stringResource(R.string.tools_section_utilities)) }
+        // File Transfer (LocalSend Protocol v2)
         item {
-            ToolGroupCard {
-                ToolRow(
-                    title = stringResource(R.string.tools_settings_title),
-                    subtitle = stringResource(R.string.tools_settings_sub),
-                    iconRes = R.drawable.ic_tabler_settings,
-                    onClick = onOpenSettings
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                ToolSectionHeader(
+                    title = stringResource(R.string.tools_section_transfer),
+                    modifier = Modifier.weight(1f)
                 )
-                if (networkAvailable) {
-                    ToolDivider()
-                    ToolRow(
-                        title = stringResource(R.string.tools_network_title),
-                        subtitle = stringResource(R.string.tools_network_sub),
-                        iconRes = R.drawable.ic_tabler_server,
-                        onClick = onOpenNetwork
+                Box(
+                    modifier = Modifier
+                        .padding(top = 8.dp, end = 4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "LocalSend v2",
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
-                ToolDivider()
-                ToolRow(
-                    title = stringResource(R.string.tools_storage_title),
-                    subtitle = stringResource(
-                        if (hasFullAccess) R.string.tools_storage_enabled_sub
-                        else R.string.tools_storage_disabled_sub
-                    ),
-                    iconRes = R.drawable.ic_tabler_lock_open,
-                    onClick = { StorageAccess.openAllFilesAccessSettings(context) }
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TransferActionCard(
+                    title = stringResource(R.string.tools_send_title),
+                    subtitle = stringResource(R.string.tools_send_sub),
+                    iconRes = R.drawable.ic_tabler_send,
+                    onClick = { onOpenTool(ToolRoute.SEND) },
+                    modifier = Modifier.weight(1f)
                 )
-                ToolDivider()
-                ToolRow(
-                    title = stringResource(R.string.tools_updates_title),
-                    subtitle = if (isCheckingUpdate) {
-                        stringResource(R.string.sett_checking_updates)
-                    } else {
-                        stringResource(R.string.sett_installed_version, BuildConfig.VERSION_NAME)
-                    },
-                    iconRes = R.drawable.ic_tabler_refresh,
-                    trailing = {
-                        if (isCheckingUpdate) {
-                            LoadingIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            ToolChevron()
-                        }
-                    },
-                    onClick = checkForUpdates
+                TransferActionCard(
+                    title = stringResource(R.string.tools_receive_title),
+                    subtitle = stringResource(R.string.tools_receive_sub),
+                    iconRes = R.drawable.ic_tabler_download,
+                    onClick = { onOpenTool(ToolRoute.RECEIVE) },
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
 
-        item { ToolSectionHeader(stringResource(R.string.tools_section_community)) }
+        // Media Tools
+        item { ToolSectionHeader(stringResource(R.string.tools_section_media)) }
         item {
             ToolGroupCard {
                 ToolRow(
-                    title = stringResource(R.string.tools_telegram_title),
-                    subtitle = stringResource(R.string.tools_telegram_sub),
-                    iconRes = R.drawable.ic_tabler_brand_telegram,
-                    onClick = { openTelegramCommunity(context) }
+                    title = stringResource(R.string.tools_mp3_title),
+                    subtitle = stringResource(R.string.tools_mp3_sub),
+                    iconRes = R.drawable.ic_tabler_music,
+                    onClick = { onOpenTool(ToolRoute.VIDEO_TO_MP3) }
                 )
                 ToolDivider()
                 ToolRow(
-                    title = stringResource(R.string.tools_github_title),
-                    subtitle = stringResource(R.string.tools_github_sub),
-                    iconRes = R.drawable.ic_tabler_brand_github,
-                    onClick = { openLink(UpdateChecker.RELEASES_URL) }
+                    title = stringResource(R.string.tools_trim_title),
+                    subtitle = stringResource(R.string.tools_trim_sub),
+                    iconRes = R.drawable.ic_tabler_crop,
+                    onClick = { onOpenTool(ToolRoute.TRIMMER) }
+                )
+                ToolDivider()
+                ToolRow(
+                    title = stringResource(R.string.tools_mute_title),
+                    subtitle = stringResource(R.string.tools_mute_sub),
+                    iconRes = R.drawable.ic_tabler_volume,
+                    onClick = { onOpenTool(ToolRoute.MUTE) }
                 )
             }
         }
-    }
 
-    updateResult?.let { result ->
-        UpdateResultDialog(
-            result = result,
-            onDismiss = { updateResult = null },
-            onOpenUrl = { url ->
-                updateResult = null
-                openLink(url)
+        // Privacy & Storage
+        item { ToolSectionHeader(stringResource(R.string.tools_section_privacy)) }
+        item {
+            ToolGroupCard {
+                ToolRow(
+                    title = stringResource(R.string.tools_vault_title),
+                    subtitle = stringResource(R.string.tools_vault_sub),
+                    iconRes = R.drawable.ic_tabler_lock,
+                    onClick = { onOpenTool(ToolRoute.VAULT) }
+                )
+                ToolDivider()
+                ToolRow(
+                    title = stringResource(R.string.tools_cleaner_title),
+                    subtitle = stringResource(R.string.tools_cleaner_sub),
+                    iconRes = R.drawable.ic_tabler_trash,
+                    onClick = { onOpenTool(ToolRoute.CLEANER) }
+                )
+                ToolDivider()
+                ToolRow(
+                    title = stringResource(R.string.tools_inspector_title),
+                    subtitle = stringResource(R.string.tools_inspector_sub),
+                    iconRes = R.drawable.ic_tabler_info_circle,
+                    onClick = { onOpenTool(ToolRoute.INSPECTOR) }
+                )
             }
-        )
+        }
     }
 }
 
 @Composable
-private fun ToolSectionHeader(title: String) {
+private fun TransferActionCard(
+    title: String,
+    subtitle: String,
+    iconRes: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = ImageVector.vectorResource(iconRes),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Column {
+            Text(
+                text = title,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToolSectionHeader(title: String, modifier: Modifier = Modifier) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .padding(start = 4.dp, end = 4.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -276,7 +380,6 @@ private fun ToolRow(
     title: String,
     subtitle: String,
     iconRes: Int,
-    trailing: @Composable () -> Unit = { ToolChevron() },
     onClick: () -> Unit
 ) {
     Row(
@@ -298,7 +401,7 @@ private fun ToolRow(
                 imageVector = ImageVector.vectorResource(iconRes),
                 contentDescription = null,
                 modifier = Modifier.size(22.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = MaterialTheme.colorScheme.primary
             )
         }
         Spacer(modifier = Modifier.width(16.dp))
@@ -320,16 +423,11 @@ private fun ToolRow(
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
-        trailing()
+        Icon(
+            imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_chevron_right),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp)
+        )
     }
-}
-
-@Composable
-private fun ToolChevron() {
-    Icon(
-        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_chevron_right),
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(22.dp)
-    )
 }

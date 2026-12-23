@@ -73,4 +73,9 @@
     public static ** valueOf(java.lang.String);
 }
 
+# ── jump3r (pure-Java LAME MP3 encoder) & ZXing QR core ──────────────────
+-dontwarn de.sciss.jump3r.**
+-dontwarn javax.sound.**
+-dontwarn com.google.zxing.**
+
 # ── Services / activities reached from the Manifest are kept by AGP rules ────

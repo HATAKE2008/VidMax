@@ -295,9 +295,12 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                                 NetworkScreen(libraryViewModel = viewModel)
                             }
                             "Tools" -> ToolsScreen(
-                                networkAvailable = !localMode,
-                                onOpenSettings = { isSettingsOpen = true },
-                                onOpenNetwork = { selectedScreen = "Network" }
+                                viewModel = viewModel,
+                                onPlayVideo = handleVideoClick,
+                                onPlayAudio = { audioList, index ->
+                                    playerViewModel.clearPlayer()
+                                    viewModel.playAudioFromList(audioList, index)
+                                }
                             )
                         }
                     }

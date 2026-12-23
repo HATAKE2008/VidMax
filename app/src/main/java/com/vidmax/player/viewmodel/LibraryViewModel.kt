@@ -537,6 +537,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
   // --- Common States ---
   private val _allVideos: MutableStateFlow<List<VideoItem>> = MutableStateFlow(emptyList())
+  val allVideos: StateFlow<List<VideoItem>> = _allVideos.asStateFlow()
   private val _folders: MutableStateFlow<List<FolderItem>> = MutableStateFlow(emptyList())
   val folders: StateFlow<List<FolderItem>> = _folders
   private val _filteredVideos: MutableStateFlow<List<VideoItem>> = MutableStateFlow(emptyList())
@@ -560,6 +561,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
   val currentFolderPath: StateFlow<String> = _currentFolderPath
 
   private val _allAudio: MutableStateFlow<List<AudioItem>> = MutableStateFlow(emptyList())
+  val allAudio: StateFlow<List<AudioItem>> = _allAudio.asStateFlow()
   private val _filteredAudio: MutableStateFlow<List<AudioItem>> = MutableStateFlow(emptyList())
   val filteredAudio: StateFlow<List<AudioItem>> = _filteredAudio
   private val _audioSearchQuery: MutableStateFlow<String> = MutableStateFlow("")
@@ -1900,6 +1902,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
       runCatching { dst.delete() }
       throw IllegalStateException(resString(R.string.vm_copy_verify_failed, src.name))
     }
+  }
+
+  fun refreshAudio() {
+    loadAudio()
   }
 
   private fun loadAudio() {
