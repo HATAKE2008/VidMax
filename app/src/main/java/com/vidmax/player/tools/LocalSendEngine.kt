@@ -1,6 +1,7 @@
 package com.vidmax.player.tools
 
 import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
@@ -9,6 +10,7 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import com.google.zxing.BarcodeFormat
@@ -312,6 +314,61 @@ fun getVidMaxDownloadDir(context: Context): File {
         if (!fallback.exists()) fallback.mkdirs()
         fallback
     }
+}
+
+private fun publishReceivedFileIfPrivate(appContext: Context, file: File, mime: String): File {
+    val isPrivate = file.absolutePath.contains("/Android/data/") ||
+        file.absolutePath.startsWith(appContext.filesDir.absolutePath)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isPrivate) {
+        val resolver = appContext.contentResolver
+        var insertedUri: Uri? = null
+        val published = runCatching {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, file.name)
+                put(MediaStore.Downloads.MIME_TYPE, mime)
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/VidMax/")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return@runCatching null
+            insertedUri = uri
+            val out = resolver.openOutputStream(uri, "w") ?: return@runCatching null
+            FileInputStream(file).use { input ->
+                out.use { output ->
+                    input.copyTo(output, 64 * 1024)
+                    output.flush()
+                }
+            }
+            resolver.update(uri, ContentValues().apply {
+                put(MediaStore.Downloads.IS_PENDING, 0)
+            }, null, null)
+            val resolvedPath = resolver.query(
+                uri,
+                arrayOf(MediaStore.Downloads.DATA),
+                null,
+                null,
+                null
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(MediaStore.Downloads.DATA)
+                    if (idx >= 0 && !c.isNull(idx)) c.getString(idx) else null
+                } else null
+            }
+            val publicFile = resolvedPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+            if (publicFile != null) {
+                runCatching { file.delete() }
+                MediaScannerConnection.scanFile(appContext, arrayOf(publicFile.absolutePath), arrayOf(mime), null)
+                publicFile
+            } else {
+                file
+            }
+        }.onFailure {
+            insertedUri?.let { u -> runCatching { resolver.delete(u, null, null) } }
+        }.getOrNull()
+        if (published != null) return published
+    }
+    MediaScannerConnection.scanFile(appContext, arrayOf(file.absolutePath), arrayOf(mime), null)
+    return file
 }
 
 /**
@@ -1135,8 +1192,8 @@ class LocalSendNode(private val context: Context) {
             }
 
             val mime = guessMimeType(destFile.name)
-            MediaScannerConnection.scanFile(appContext, arrayOf(destFile.absolutePath), arrayOf(mime), null)
-            val record = ReceivedFileRecord(destFile, destFile.name, destFile.length(), mime)
+            val finalFile = publishReceivedFileIfPrivate(appContext, destFile, mime)
+            val record = ReceivedFileRecord(finalFile, finalFile.name, finalFile.length(), mime)
             _receivedFiles.value = listOf(record) + _receivedFiles.value
             onFileReceived?.invoke(record)
 
@@ -1319,8 +1376,8 @@ class LocalSendNode(private val context: Context) {
             }
 
             val mime = guessMimeType(destFile.name)
-            MediaScannerConnection.scanFile(appContext, arrayOf(destFile.absolutePath), arrayOf(mime), null)
-            val record = ReceivedFileRecord(destFile, destFile.name, destFile.length(), mime)
+            val finalFile = publishReceivedFileIfPrivate(appContext, destFile, mime)
+            val record = ReceivedFileRecord(finalFile, finalFile.name, finalFile.length(), mime)
             _receivedFiles.value = listOf(record) + _receivedFiles.value
             onFileReceived?.invoke(record)
             _receiveProgress.value = TransferProgress(

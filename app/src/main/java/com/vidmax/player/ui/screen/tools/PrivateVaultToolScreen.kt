@@ -1,6 +1,7 @@
 package com.vidmax.player.ui.screen.tools
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
@@ -8,7 +9,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -297,6 +302,7 @@ fun PrivateVaultToolScreen(
     DisposableEffect(Unit) {
         onDispose {
             VaultStreamProxy.stopInstance()
+            PrivateVaultManager.clearThumbnailCache()
             vaultKey = null
             val leftover = pendingConsentHides
             if (leftover.isNotEmpty()) {
@@ -335,11 +341,12 @@ fun PrivateVaultToolScreen(
                         }
                         IconButton(onClick = {
                             VaultStreamProxy.stopInstance()
+                            PrivateVaultManager.clearThumbnailCache()
                             vaultKey = null
                             pinInput = ""
                         }) {
                             Icon(
-                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_lock),
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_shield_lock),
                                 contentDescription = stringResource(R.string.tools_vault_lock),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp)
@@ -359,7 +366,10 @@ fun PrivateVaultToolScreen(
                     lineHeight = 18.sp
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                OutlinedButton(onClick = { StorageAccess.openAllFilesAccessSettings(context) }) {
+                OutlinedButton(
+                    onClick = { StorageAccess.openAllFilesAccessSettings(context) },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
                     Icon(
                         imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_lock_open),
                         contentDescription = null,
@@ -440,14 +450,15 @@ fun PrivateVaultToolScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
                             onClick = { showVideoPicker = true },
                             enabled = !isBusy,
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_movie),
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_eye_off),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -457,10 +468,11 @@ fun PrivateVaultToolScreen(
                         OutlinedButton(
                             onClick = { anyFilePicker.launch(arrayOf("*/*")) },
                             enabled = !isBusy,
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_lock),
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_shield_lock),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -481,13 +493,30 @@ fun PrivateVaultToolScreen(
                 if (entries.isEmpty() && !isBusy) {
                     item {
                         ToolCard {
-                            Text(
-                                text = stringResource(R.string.tools_vault_empty_title),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_shield_lock),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = stringResource(R.string.tools_vault_empty_title),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = stringResource(R.string.tools_vault_empty_desc),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -499,27 +528,45 @@ fun PrivateVaultToolScreen(
                 } else {
                     items(entries, key = { it.id }) { entry ->
                         val isPlayable = entry.mimeType.startsWith("video/") || entry.mimeType.startsWith("audio/")
+                        val isThumbable = entry.mimeType.startsWith("video/") || entry.mimeType.startsWith("image/")
+                        var thumbBitmap by remember(entry.id) { mutableStateOf<Bitmap?>(null) }
+                        val activeKey = vaultKey
+                        LaunchedEffect(entry.id, activeKey) {
+                            if (isThumbable && activeKey != null) {
+                                thumbBitmap = PrivateVaultManager.loadVaultThumbnail(context, entry, activeKey)
+                            }
+                        }
                         ToolCard {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
+                                        .size(width = 76.dp, height = 50.dp)
+                                        .clip(RoundedCornerShape(10.dp))
                                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = ImageVector.vectorResource(
-                                            when {
-                                                entry.mimeType.startsWith("video/") -> R.drawable.ic_tabler_movie
-                                                entry.mimeType.startsWith("audio/") -> R.drawable.ic_tabler_music
-                                                else -> R.drawable.ic_tabler_lock
-                                            }
-                                        ),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                    val bmp = thumbBitmap
+                                    if (bmp != null) {
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = ImageVector.vectorResource(
+                                                when {
+                                                    entry.mimeType.startsWith("video/") -> R.drawable.ic_tabler_movie
+                                                    entry.mimeType.startsWith("audio/") -> R.drawable.ic_tabler_music
+                                                    else -> R.drawable.ic_tabler_shield_lock
+                                                }
+                                            ),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -527,7 +574,7 @@ fun PrivateVaultToolScreen(
                                         text = entry.originalName,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -536,7 +583,8 @@ fun PrivateVaultToolScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 11.sp,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(top = 2.dp)
                                     )
                                 }
                             }
@@ -767,18 +815,26 @@ private fun VaultPinPad(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_lock),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(38.dp)
-        )
-        Spacer(modifier = Modifier.height(14.dp))
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_shield_lock),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = title,
             color = MaterialTheme.colorScheme.onBackground,
             fontSize = 19.sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -786,11 +842,17 @@ private fun VaultPinPad(
             for (i in 0 until dots) {
                 Box(
                     modifier = Modifier
-                        .size(14.dp)
+                        .size(13.dp)
                         .clip(CircleShape)
                         .background(
                             if (i < pin.length) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (i < pin.length) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            shape = CircleShape
                         )
                 )
             }
@@ -806,7 +868,7 @@ private fun VaultPinPad(
             listOf("1", "2", "3"),
             listOf("4", "5", "6"),
             listOf("7", "8", "9"),
-            listOf("⌫", "0", "✓")
+            listOf("BACK", "0", "OK")
         )
         rows.forEach { row ->
             Row(
@@ -814,34 +876,53 @@ private fun VaultPinPad(
                 modifier = Modifier.padding(vertical = 6.dp)
             ) {
                 row.forEach { key ->
-                    val enabled = when (key) {
-                        "✓" -> canSubmit && !isBusy
-                        else -> !isBusy
-                    }
+                    val isSubmit = key == "OK"
+                    val isBack = key == "BACK"
+                    val enabled = if (isSubmit) canSubmit && !isBusy else !isBusy
                     Box(
                         modifier = Modifier
-                            .size(66.dp)
+                            .size(68.dp)
                             .clip(CircleShape)
                             .background(
-                                if (key == "✓" && canSubmit) MaterialTheme.colorScheme.primary
+                                if (isSubmit && canSubmit) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.surfaceContainer
+                            )
+                            .border(
+                                width = 0.8.dp,
+                                color = if (isSubmit && canSubmit) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                                shape = CircleShape
                             )
                             .clickable(enabled = enabled) {
                                 when (key) {
-                                    "⌫" -> onBackspace()
-                                    "✓" -> onSubmit()
+                                    "BACK" -> onBackspace()
+                                    "OK" -> onSubmit()
                                     else -> onDigit(key)
                                 }
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = key,
-                            color = if (key == "✓" && canSubmit) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSurface,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        when {
+                            isBack -> Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_arrow_left),
+                                contentDescription = "Backspace",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            isSubmit -> Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_check),
+                                contentDescription = "Confirm",
+                                tint = if (canSubmit) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.size(24.dp)
+                            )
+                            else -> Text(
+                                text = key,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 23.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }

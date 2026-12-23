@@ -103,12 +103,16 @@
     <string name="tools_vault_restored_toast">File restored</string>
     <string name="tools_vault_delete_title">Delete permanently?</string>
     <string name="tools_vault_empty_title">Vault is empty</string>
-    <string name="tools_vault_empty_desc">Hidden files disappear from galleries and other apps, and play directly inside VidMax without leaving unencrypted copies on disk.</string>
+    <string name="tools_vault_empty_desc">Hidden files are moved into isolated private storage — completely invisible to Gallery, File Managers, and other apps — and play directly inside VidMax.</string>
     <string name="tools_vault_need_access_title">All Files Access needed</string>
     <string name="tools_vault_need_access_msg">To completely remove original files from storage and restore them to their original folders, grant All Files Access for VidMax.</string>
     <string name="tools_vault_hide_failed">Failed to hide %1$d item(s): %2$s</string>
     <string name="tools_vault_hide_cancelled">Hiding cancelled — original files were kept.</string>
     <string name="tools_vault_partial_hidden">Hidden %1$d item(s); %2$d failed.</string>
+    <string name="tools_vault_low_space">Not enough storage space to move this file into Private Vault.</string>
+    <string name="tools_picker_selected_count">%1$d selected</string>
+    <string name="tools_picker_select_all">Select all</string>
+    <string name="tools_change_video">Change</string>
 
     <!-- Duplicate & Large Cleaner -->
     <string name="tools_cleaner_title">Duplicate &amp; Large Cleaner</string>

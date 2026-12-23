@@ -88,258 +88,7 @@ import java.io.File
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicBoolean
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Shared Tool UI Primitives
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-internal fun ToolSubHeader(
-    title: String,
-    subtitle: String? = null,
-    badge: String? = null,
-    onBack: () -> Unit,
-    trailing: (@Composable () -> Unit)? = null
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(
-                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_arrow_left),
-                contentDescription = stringResource(R.string.tools_back),
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.size(24.dp)
-            )
-        }
-        Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = title,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!badge.isNullOrBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = badge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        if (trailing != null) trailing()
-    }
-}
-
-@Composable
-internal fun ToolCard(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(16.dp),
-        content = content
-    )
-}
-
-internal fun copyTextToClipboard(context: Context, label: String, text: String) {
-    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    cm.setPrimaryClip(ClipData.newPlainText(label, text))
-    Toast.makeText(context, context.getString(R.string.tools_copied), Toast.LENGTH_SHORT).show()
-}
-
-@Composable
-internal fun LibraryVideoPickerDialog(
-    videos: List<VideoItem>,
-    multiSelect: Boolean,
-    title: String,
-    onDismiss: () -> Unit,
-    onSingleSelected: (VideoItem) -> Unit = {},
-    onMultiSelected: (List<VideoItem>) -> Unit = {}
-) {
-    var query by remember { mutableStateOf("") }
-    val selectedPaths = remember { mutableStateListOf<String>() }
-    val filtered = remember(videos, query) {
-        if (query.isBlank()) videos
-        else videos.filter {
-            it.title.contains(query, ignoreCase = true) ||
-                it.folderName.contains(query, ignoreCase = true)
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text(stringResource(R.string.tools_search_videos)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                if (filtered.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.tools_no_videos_found),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 24.dp)
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 320.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        items(filtered, key = { it.path }) { video ->
-                            val isChecked = selectedPaths.contains(video.path)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        if (multiSelect) {
-                                            if (isChecked) selectedPaths.remove(video.path)
-                                            else selectedPaths.add(video.path)
-                                        } else {
-                                            onSingleSelected(video)
-                                        }
-                                    }
-                                    .padding(vertical = 8.dp, horizontal = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (multiSelect) {
-                                    Checkbox(
-                                        checked = isChecked,
-                                        onCheckedChange = {
-                                            if (it) selectedPaths.add(video.path)
-                                            else selectedPaths.remove(video.path)
-                                        }
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_movie),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = video.title,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${formatDurationMs(video.duration)} · ${formatToolFileSize(video.size)} · ${video.folderName}",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            if (multiSelect) {
-                Button(
-                    onClick = {
-                        val picked = videos.filter { selectedPaths.contains(it.path) }
-                        onMultiSelected(picked)
-                    },
-                    enabled = selectedPaths.isNotEmpty()
-                ) {
-                    Text(stringResource(R.string.tools_add_selected_count, selectedPaths.size))
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.tools_cancel))
-            }
-        }
-    )
-}
-
-@Composable
-private fun ModePillToggle(
-    firstLabel: String,
-    secondLabel: String,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        listOf(firstLabel, secondLabel).forEachIndexed { idx, label ->
-            val active = idx == selectedIndex
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        if (active) MaterialTheme.colorScheme.primary
-                        else Color.Transparent
-                    )
-                    .clickable { onSelect(idx) }
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    color = if (active) MaterialTheme.colorScheme.onPrimary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
+// Shared Tool UI primitives live in ToolUiComponents.kt
 
 @Composable
 private fun QrCard(url: String, caption: String) {
@@ -545,26 +294,56 @@ fun FileSendToolScreen(
                     if (selectedFiles.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(10.dp))
                         selectedFiles.take(8).forEach { item ->
+                            val isThumbable = item.mimeType.startsWith("video/") || item.mimeType.startsWith("image/")
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = item.fileName,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = formatToolFileSize(item.sizeBytes),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(horizontal = 8.dp)
-                                )
+                                if (isThumbable) {
+                                    ToolMediaThumbnail(
+                                        path = item.file?.absolutePath,
+                                        uri = item.uri,
+                                        isVideo = item.mimeType.startsWith("video/"),
+                                        cornerRadius = 8.dp,
+                                        modifier = Modifier.size(width = 52.dp, height = 38.dp)
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 52.dp, height = 38.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = ImageVector.vectorResource(
+                                                if (item.mimeType.startsWith("audio/")) R.drawable.ic_tabler_music
+                                                else R.drawable.ic_tabler_file_import
+                                            ),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.fileName,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = formatToolFileSize(item.sizeBytes),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp
+                                    )
+                                }
                                 IconButton(
                                     onClick = { selectedFiles.remove(item) },
                                     modifier = Modifier.size(28.dp)
@@ -914,10 +693,8 @@ fun FileReceiveToolScreen(
 
     LaunchedEffect(node) {
         node.onFileReceived = { record ->
-            if (record.mimeType.startsWith("video/")) {
-                viewModel.refreshVideos()
-            } else if (record.mimeType.startsWith("audio/")) {
-                viewModel.refreshAudio()
+            if (record.mimeType.startsWith("video/") || record.mimeType.startsWith("audio/")) {
+                viewModel.reloadLibrarySilently()
             }
         }
         node.start(LocalSendMode.RECEIVE)
@@ -1168,27 +945,42 @@ fun FileReceiveToolScreen(
 @Composable
 private fun ReceivedFileRow(record: ReceivedFileRecord, onPlay: () -> Unit) {
     val isPlayable = record.mimeType.startsWith("video/") || record.mimeType.startsWith("audio/")
+    val isThumbable = record.mimeType.startsWith("video/") || record.mimeType.startsWith("image/")
     ToolCard(modifier = Modifier.clickable(enabled = isPlayable, onClick = onPlay)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = ImageVector.vectorResource(
-                    when {
-                        record.mimeType.startsWith("video/") -> R.drawable.ic_tabler_movie
-                        record.mimeType.startsWith("audio/") -> R.drawable.ic_tabler_music
-                        else -> R.drawable.ic_tabler_file_import
-                    }
-                ),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
-            )
+            if (isThumbable) {
+                ToolMediaThumbnail(
+                    path = record.file.absolutePath,
+                    isVideo = record.mimeType.startsWith("video/"),
+                    cornerRadius = 10.dp,
+                    modifier = Modifier.size(width = 56.dp, height = 40.dp)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(width = 56.dp, height = 40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(
+                            if (record.mimeType.startsWith("audio/")) R.drawable.ic_tabler_music
+                            else R.drawable.ic_tabler_file_import
+                        ),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = record.name,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

@@ -1911,6 +1911,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
   fun onFilesHiddenFromLibrary(paths: Set<String>) {
     if (paths.isEmpty()) return
     viewModelScope.launch(Dispatchers.IO) {
+      runCatching {
+        paths.forEach { playlistRepository.removeItemsByPath(it) }
+      }
       RecentPlayStore.removePaths(prefs, paths)
       _recentHistory.value = RecentPlayStore.read(prefs)
       withContext(Dispatchers.Main) {
@@ -1921,6 +1924,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         if (openPath.isNotEmpty()) {
           if (_folders.value.any { it.path == openPath }) applyFolderFilter(openPath)
           else _currentFolderPath.value = ""
+        }
+        val favs = _favoriteVideoPaths.value.toMutableSet()
+        if (favs.removeAll(paths)) {
+          _favoriteVideoPaths.value = favs
+          prefs.edit().putStringSet("favorite_videos", favs).apply()
         }
         if (paths.contains(_recentVideoPath.value)) {
           _recentVideoTitle.value = ""
