@@ -640,6 +640,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
   )
   val amoledMode: StateFlow<Boolean> = _amoledMode
 
+  private val _glassEffectEnabled: MutableStateFlow<Boolean> = MutableStateFlow(
+      prefs.getBoolean("glass_effect_enabled", true)
+  )
+  val glassEffectEnabled: StateFlow<Boolean> = _glassEffectEnabled.asStateFlow()
+
   // --- App Font (font changer) ---
   private val _appFontId: MutableStateFlow<String> = MutableStateFlow(
       prefs.getString("app_font", AppFonts.SYSTEM_DEFAULT) ?: AppFonts.SYSTEM_DEFAULT
@@ -2247,6 +2252,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     prefs.edit().putBoolean("amoled_mode", enabled).apply()
   }
 
+  fun setGlassEffectEnabled(enabled: Boolean) {
+    _glassEffectEnabled.value = enabled
+    prefs.edit().putBoolean("glass_effect_enabled", enabled).apply()
+  }
+
   fun setAppFont(fontId: String) {
     _appFontId.value = fontId
     prefs.edit().putString("app_font", fontId).apply()
@@ -2373,6 +2383,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
           })
     } catch (e: Exception) {}
     setAmoledMode(prefs.getBoolean("amoled_mode", false))
+    setGlassEffectEnabled(prefs.getBoolean("glass_effect_enabled", true))
     setAppFont(prefs.getString("app_font", AppFonts.SYSTEM_DEFAULT) ?: AppFonts.SYSTEM_DEFAULT)
     try {
       val saved = prefs.getString(

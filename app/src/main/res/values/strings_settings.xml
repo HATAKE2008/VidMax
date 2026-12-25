@@ -6,6 +6,13 @@
     <string name="sett_header_appearance">Appearance &amp; Theming</string>
     <string name="sett_amoled_title">AMOLED Black Mode</string>
     <string name="sett_amoled_sub">Pure black background to save battery on OLED</string>
+    <string name="sett_ui_style_title">Interface Style</string>
+    <string name="sett_ui_style_glass">Liquid Glass</string>
+    <string name="sett_ui_style_normal">Normal</string>
+    <string name="sett_ui_style_sub_liquid">Live blur &amp; AGSL lens refraction active</string>
+    <string name="sett_ui_style_sub_blur">Live backdrop blur glass active (Android 12)</string>
+    <string name="sett_ui_style_sub_normal">Clean solid Material interface active</string>
+    <string name="sett_ui_style_sub_unsupported">Normal active — Liquid Glass requires Android 12+</string>
     <string name="sett_header_advanced">Advanced Player</string>
     <string name="sett_volume_boost_title">Volume Boost (200%)</string>
     <string name="sett_volume_boost_sub">Amplify software sound beyond device limits</string>
@@ -103,7 +110,7 @@
     <string name="sett_nav_group_player">Player</string>
     <string name="sett_nav_group_data">Library &amp; Data</string>
     <string name="sett_nav_group_app">App</string>
-    <string name="sett_nav_appearance_sub">Theme, dark mode, language, fonts</string>
+    <string name="sett_nav_appearance_sub">Theme, Liquid Glass, dark mode, language, fonts</string>
     <string name="sett_nav_playback_sub">Resume, engine, player buttons</string>
     <string name="sett_nav_gestures_sub">Swipe, pinch, double-tap</string>
     <string name="sett_nav_audio_sub">Volume boost, skip silence</string>

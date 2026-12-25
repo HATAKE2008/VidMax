@@ -1,31 +1,49 @@
 package com.vidmax.player.ui.components
 
+import android.os.Build
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -50,18 +68,36 @@ import com.styropyr0.prismal.sources.rememberPrismalGlassLayer
 import com.styropyr0.prismal.specular.PrismalSpecular
 
 /**
+ * Returns true on Android 12+ (API 31+), where hardware-accelerated GPU `RenderEffect`
+ * backdrop blur is supported. Android 13+ (API 33+) additionally enables full AGSL
+ * lens refraction and chromatic dispersion.
+ */
+fun isGlassEffectSupported(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+/**
+ * Whether Liquid Glass rendering is currently active for the UI hierarchy.
+ * Automatically false on Android versions below 12 or when the user chooses Normal mode.
+ */
+val LocalGlassEffectEnabled = compositionLocalOf { isGlassEffectSupported() }
+
+/**
  * Captures background content into a Prismal [PrismalGlassLayer] so floating Liquid Glass
  * surfaces outside the captured subtree can sample, blur, refract, and shade it in real time.
+ * When [glassEnabled] is false, downstream components render clean solid Material surfaces
+ * and offscreen backdrop recording is skipped completely.
  */
 @Stable
 class GlassBackdropState internal constructor(
     val prismalLayer: PrismalGlassLayer,
+    val glassEnabled: Boolean,
 )
 
 /** Creates and remembers a [GlassBackdropState] backed by Prismal's [PrismalGlassLayer]. */
 @Composable
 fun rememberGlassBackdrop(backgroundColor: Color): GlassBackdropState {
     val currentBg by rememberUpdatedState(backgroundColor)
+    val glassEnabled = LocalGlassEffectEnabled.current && isGlassEffectSupported()
     val onDraw: ContentDrawScope.() -> Unit = remember {
         {
             val bg = currentBg
@@ -70,15 +106,18 @@ fun rememberGlassBackdrop(backgroundColor: Color): GlassBackdropState {
         }
     }
     val layer = rememberPrismalGlassLayer(onDraw = onDraw)
-    return remember(layer) { GlassBackdropState(prismalLayer = layer) }
+    return remember(layer, glassEnabled) {
+        GlassBackdropState(prismalLayer = layer, glassEnabled = glassEnabled)
+    }
 }
 
 /**
  * Records this composable's content into [state] for downstream Prismal Liquid Glass surfaces.
  * Place on a sibling container behind the glass surface — never wrapping it.
+ * No-ops when Normal mode is active or on devices without Android 12+ RenderEffect support.
  */
 fun Modifier.glassBackdropSource(state: GlassBackdropState): Modifier =
-    this.prismalGlassLayer(state.prismalLayer)
+    if (state.glassEnabled) this.prismalGlassLayer(state.prismalLayer) else this
 
 /** Specular and lens refraction configuration for Prismal Liquid Glass surfaces. */
 @Immutable
@@ -143,7 +182,8 @@ object GlassEdgeStrokes {
 
 /**
  * Renders a live Prismal Liquid Glass backdrop clipped to a capsule shape with
- * AGSL lens refraction, chromatic dispersion, depth shadow, and directional specular rim.
+ * AGSL lens refraction, chromatic dispersion, depth shadow, and directional specular rim,
+ * or a clean solid Material capsule when Normal mode is active.
  */
 fun Modifier.glassCapsuleBackdrop(
     backdrop: GlassBackdropState,
@@ -165,7 +205,8 @@ fun Modifier.glassCapsuleBackdrop(
 /**
  * Renders a live Prismal Liquid Glass backdrop clipped to a capsule
  * ([cornerRadius] = [Dp.Unspecified]) or continuous-curvature rounded rectangle,
- * with AGSL lens refraction, specular rim, and depth shadow.
+ * with AGSL lens refraction, specular rim, and depth shadow, or a clean solid
+ * Material surface when Normal mode is active.
  */
 fun Modifier.glassSurfaceBackdrop(
     backdrop: GlassBackdropState,
@@ -176,6 +217,24 @@ fun Modifier.glassSurfaceBackdrop(
     stroke: GlassEdgeStrokeConfig,
     glossAlpha: Float = 1f,
 ): Modifier {
+    if (!backdrop.glassEnabled) {
+        val normalShape = if (cornerRadius.isSpecified) RoundedCornerShape(cornerRadius) else CircleShape
+        return this
+            .shadow(
+                elevation = 6.dp,
+                shape = normalShape,
+                ambientColor = Color.Black.copy(alpha = if (isDark) 0.22f else 0.08f),
+                spotColor = Color.Black.copy(alpha = if (isDark) 0.34f else 0.14f),
+            )
+            .clip(normalShape)
+            .background(fallbackColor)
+            .border(
+                width = 0.8.dp,
+                color = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f),
+                shape = normalShape,
+            )
+    }
+
     val clampedGloss = glossAlpha.coerceIn(0f, 1.5f)
     val effectiveBlur = (blurRadius * 0.58f).coerceIn(6.dp, 16.dp)
     val shape = if (cornerRadius.isSpecified) {
@@ -236,9 +295,9 @@ fun Modifier.glassSurfaceBackdrop(
  * Progressive Liquid Glass top scrim so scrolling content melts cleanly behind
  * the transparent status bar and floating header controls.
  *
- * On Android 13+ with a [backdrop], uses Prismal's inverted progressive-blur AGSL shader
- * paired with a gentle readability veil; falls back to an eased 5-stop vertical scrim on
- * older Android versions or when [backdrop] is null.
+ * - Android 13+ Glass mode with a [backdrop]: Prismal inverted progressive-blur AGSL shader.
+ * - Normal mode with a [backdrop]: solid opaque header surface fading gently at its bottom lip.
+ * - Android 12 Glass mode or status-bar-only scrim (`backdrop == null`): 5-stop vertical gradient.
  */
 @Composable
 fun GlassTopScrim(
@@ -246,60 +305,76 @@ fun GlassTopScrim(
     backgroundColor: Color = MaterialTheme.colorScheme.background,
     backdrop: GlassBackdropState? = null,
 ) {
-    if (backdrop != null && PrismalGlass.supportsAgslEffects) {
-        Box(modifier = modifier) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .drawPlainPrismalGlass(
-                        backdrop = backdrop.prismalLayer,
-                        shape = { RectangleShape },
-                        effects = {
-                            prismalGradientGlass(
-                                density = this,
-                                adaptiveLuminance = false,
-                                luminance = 0.5f,
-                                blurRadiusPx = 18.dp.toPx(),
-                                refractionHeightPx = 0f,
-                                refractionAmountPx = 0f,
-                                blurFadeStart = 0f,
-                                blurFadeEnd = 0.72f,
-                                tint = backgroundColor.copy(alpha = 0.50f),
-                                tintIntensity = 0.65f,
-                                invertVertical = true,
-                            )
-                        },
-                    ),
-            )
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to backgroundColor.copy(alpha = 0.58f),
-                            0.42f to backgroundColor.copy(alpha = 0.30f),
-                            0.78f to backgroundColor.copy(alpha = 0.08f),
-                            1.0f to Color.Transparent,
+    val glassActive = LocalGlassEffectEnabled.current && isGlassEffectSupported() && (backdrop?.glassEnabled ?: true)
+    when {
+        glassActive && backdrop != null && PrismalGlass.supportsAgslEffects -> {
+            Box(modifier = modifier) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .drawPlainPrismalGlass(
+                            backdrop = backdrop.prismalLayer,
+                            shape = { RectangleShape },
+                            effects = {
+                                prismalGradientGlass(
+                                    density = this,
+                                    adaptiveLuminance = false,
+                                    luminance = 0.5f,
+                                    blurRadiusPx = 18.dp.toPx(),
+                                    refractionHeightPx = 0f,
+                                    refractionAmountPx = 0f,
+                                    blurFadeStart = 0f,
+                                    blurFadeEnd = 0.72f,
+                                    tint = backgroundColor.copy(alpha = 0.50f),
+                                    tintIntensity = 0.65f,
+                                    invertVertical = true,
+                                )
+                            },
                         ),
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to backgroundColor.copy(alpha = 0.58f),
+                                0.42f to backgroundColor.copy(alpha = 0.30f),
+                                0.78f to backgroundColor.copy(alpha = 0.08f),
+                                1.0f to Color.Transparent,
+                            ),
+                        ),
+                )
+            }
+        }
+        !glassActive && backdrop != null -> {
+            Box(
+                modifier = modifier.background(
+                    Brush.verticalGradient(
+                        0.0f to backgroundColor,
+                        0.85f to backgroundColor,
+                        0.94f to backgroundColor.copy(alpha = 0.65f),
+                        1.0f to Color.Transparent,
                     ),
+                ),
             )
         }
-    } else {
-        Box(
-            modifier = modifier.background(
-                Brush.verticalGradient(
-                    0.0f to backgroundColor.copy(alpha = 0.86f),
-                    0.36f to backgroundColor.copy(alpha = 0.66f),
-                    0.68f to backgroundColor.copy(alpha = 0.30f),
-                    0.88f to backgroundColor.copy(alpha = 0.08f),
-                    1.0f to Color.Transparent,
+        else -> {
+            Box(
+                modifier = modifier.background(
+                    Brush.verticalGradient(
+                        0.0f to backgroundColor.copy(alpha = 0.86f),
+                        0.36f to backgroundColor.copy(alpha = 0.66f),
+                        0.68f to backgroundColor.copy(alpha = 0.30f),
+                        0.88f to backgroundColor.copy(alpha = 0.08f),
+                        1.0f to Color.Transparent,
+                    ),
                 ),
-            ),
-        )
+            )
+        }
     }
 }
 
-/** Circular Liquid Glass icon button powered by [PrismalGlassButton] with live refraction & press lift. */
+/** Circular icon button: Liquid Glass [PrismalGlassButton] or solid Material circle in Normal mode. */
 @Composable
 fun GlassCircleButton(
     backdrop: GlassBackdropState,
@@ -311,6 +386,28 @@ fun GlassCircleButton(
 ) {
     val colors = MaterialTheme.colorScheme
     val isDark = colors.background.luminance() < 0.5f
+
+    if (!backdrop.glassEnabled) {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(colors.surfaceContainerHigh)
+                .border(
+                    width = 0.8.dp,
+                    color = colors.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.45f),
+                    shape = CircleShape,
+                )
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics {
+                    if (contentDescription != null) this.contentDescription = contentDescription
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
+        return
+    }
 
     PrismalGlassButton(
         onClick = onClick,
@@ -354,7 +451,7 @@ fun GlassCircleButton(
     }
 }
 
-/** Unified capsule Liquid Glass toolbar pill for grouped monochrome top-bar actions. */
+/** Unified capsule toolbar pill for grouped monochrome top-bar actions (Liquid Glass or solid Material). */
 @Composable
 fun GlassActionGroupPill(
     backdrop: GlassBackdropState,
@@ -364,6 +461,25 @@ fun GlassActionGroupPill(
 ) {
     val colors = MaterialTheme.colorScheme
     val isDark = colors.background.luminance() < 0.5f
+
+    if (!backdrop.glassEnabled) {
+        Row(
+            modifier = modifier
+                .height(height)
+                .clip(CircleShape)
+                .background(colors.surfaceContainerHigh)
+                .border(
+                    width = 0.8.dp,
+                    color = colors.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.45f),
+                    shape = CircleShape,
+                )
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            content = content,
+        )
+        return
+    }
 
     Row(
         modifier = modifier
@@ -411,11 +527,90 @@ fun GlassActionGroupPill(
     )
 }
 
+/** Pill action/filter chip: Liquid Glass [PrismalGlassButton] or solid Material chip in Normal mode. */
+@Composable
+fun GlassPillChip(
+    backdrop: GlassBackdropState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    height: Dp = 33.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp),
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.Center,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+
+    if (!backdrop.glassEnabled) {
+        Row(
+            modifier = modifier
+                .height(height)
+                .clip(CircleShape)
+                .background(
+                    if (selected) {
+                        if (isDark) Color.White else colors.onSurface
+                    } else {
+                        colors.surfaceContainerHigh
+                    },
+                )
+                .then(
+                    if (!selected) {
+                        Modifier.border(
+                            width = 0.8.dp,
+                            color = colors.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.45f),
+                            shape = CircleShape,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(contentPadding),
+            horizontalArrangement = horizontalArrangement,
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+        return
+    }
+
+    val chipSurfaceUnselected = if (isDark) {
+        Color(0xFF161820).copy(alpha = 0.42f)
+    } else {
+        colors.surfaceContainer.copy(alpha = 0.48f)
+    }
+    val chipShadow = Color.Black.copy(alpha = if (isDark) 0.22f else 0.09f)
+
+    PrismalGlassButton(
+        onClick = onClick,
+        backdrop = backdrop.prismalLayer,
+        modifier = modifier,
+        height = height,
+        blurRadius = 10.dp,
+        refractionHeight = 8.dp,
+        refractionAmount = 16.dp,
+        chromaticAberration = 0.16f,
+        saturation = 1.45f,
+        pressLift = 2.5.dp,
+        surfaceColor = if (selected) {
+            if (isDark) Color.White.copy(alpha = 0.92f) else colors.onSurface
+        } else {
+            chipSurfaceUnselected
+        },
+        specular = { PrismalSpecular(width = 0.55.dp, alpha = if (isDark) 0.78f else 0.90f) },
+        depthShadow = { PrismalDepthShadow(radius = 12.dp, offset = DpOffset(0.dp, 2.dp), color = chipShadow) },
+        contentPadding = contentPadding,
+        horizontalArrangement = horizontalArrangement,
+        content = content,
+    )
+}
+
 /**
- * Floating Liquid Glass segmented mode switcher powered by [PrismalSegmentedControl].
+ * Floating segmented mode switcher.
  *
- * Uses nested Prismal glass capture so the sliding 3D liquid-glass droplet refracts
- * both the underlying media backdrop and the translucent capsule shell without clipping.
+ * Uses nested Prismal glass capture in Liquid Glass mode so the sliding 3D liquid-glass droplet
+ * refracts both the underlying media backdrop and the translucent capsule shell without clipping;
+ * renders a crisp solid Material 3 animated pill switcher in Normal mode.
  */
 @Composable
 fun PrismalLiquidSegmentedBar(
@@ -429,6 +624,75 @@ fun PrismalLiquidSegmentedBar(
 ) {
     val colors = MaterialTheme.colorScheme
     val isDark = colors.background.luminance() < 0.5f
+
+    if (!backdrop.glassEnabled) {
+        val count = segmentCount.coerceAtLeast(1)
+        val clampedIndex = selectedIndex.coerceIn(0, count - 1)
+        BoxWithConstraints(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(height)
+                .clip(CircleShape)
+                .background(if (isDark) colors.surfaceContainer else colors.surfaceContainerHigh)
+                .border(
+                    width = 0.8.dp,
+                    color = colors.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.45f),
+                    shape = CircleShape,
+                )
+                .padding(3.5.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            val segmentWidth = maxWidth / count
+            val indicatorOffset by animateDpAsState(
+                targetValue = segmentWidth * clampedIndex,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "normalSegOffset",
+            )
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(if (isDark) colors.surfaceContainerHighest else colors.surface)
+                    .border(
+                        width = 0.8.dp,
+                        color = if (isDark) Color.White.copy(alpha = 0.12f)
+                        else colors.outlineVariant.copy(alpha = 0.38f),
+                        shape = CircleShape,
+                    ),
+            )
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(segmentCount) { index ->
+                    val isSelected = index == selectedIndex
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .selectable(
+                                selected = isSelected,
+                                interactionSource = null,
+                                indication = null,
+                                role = Role.Tab,
+                                onClick = { if (!isSelected) onSelected(index) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        segmentContent(index, isSelected)
+                    }
+                }
+            }
+        }
+        return
+    }
+
     val panelLayer = rememberPrismalGlassLayer()
     panelLayer.readSamplingState()
 
