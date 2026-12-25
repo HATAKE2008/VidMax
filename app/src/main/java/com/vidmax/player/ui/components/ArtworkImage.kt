@@ -9,17 +9,37 @@ import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.integration.compose.placeholder
 
+private val GOOGLE_USER_CONTENT_SIZE_REGEX = Regex("=w\\d+-h\\d+[^/]*$|=s\\d+[^/]*$")
+private val MZSTATIC_SIZE_REGEX = Regex("\\d+x\\d+bb\\.jpg")
+
 /**
- * YouTube artwork loader — always tries the high-res maxresdefault thumbnail
- * first, falling back to the stored hqdefault URL on failure. Never shows a
- * gray/broken card: if the URL set is empty it simply renders nothing.
- *
- * @param videoId           YouTube video id; when present a maxresdefault URL
- *                          is tried before [fallbackUrl].
- * @param fallbackUrl       hqdefault / already stored thumbnail (kept as-is).
- * @param loadingPlaceholder optional composable shown while loading (e.g.
- *                          shimmer); it fades out when the art is ready.
- * @param requestBuilder    optional extra Glide tuning (e.g. disk cache).
+ * Upgrades known music artwork CDN URLs to crisp square high-resolution variants.
+ */
+fun upgradeMusicArtworkUrl(url: String?): String? {
+    if (url.isNullOrBlank()) return null
+    return when {
+        url.contains("lh3.googleusercontent.com") || url.contains("yt3.googleusercontent.com") -> {
+            if (GOOGLE_USER_CONTENT_SIZE_REGEX.containsMatchIn(url)) {
+                url.replace(GOOGLE_USER_CONTENT_SIZE_REGEX, "=w544-h544-l90-rj")
+            } else {
+                url
+            }
+        }
+        url.contains("mzstatic.com") -> {
+            if (MZSTATIC_SIZE_REGEX.containsMatchIn(url)) {
+                url.replace(MZSTATIC_SIZE_REGEX, "600x600bb.jpg")
+            } else {
+                url
+            }
+        }
+        else -> url
+    }
+}
+
+/**
+ * Music artwork loader — prefers crisp 1:1 square album covers (YouTube Music /
+ * Apple Music) when available, otherwise falls back to YouTube maxresdefault ->
+ * stored thumbnail -> hqdefault.
  */
 @OptIn(ExperimentalGlideComposeApi::class)
 @Composable
@@ -32,11 +52,25 @@ fun ArtworkImage(
     loadingPlaceholder: (@Composable () -> Unit)? = null,
     requestBuilder: (RequestBuilder<Drawable>) -> RequestBuilder<Drawable> = { it },
 ) {
-    val highResUrl = videoId?.let { "https://i.ytimg.com/vi/$it/maxresdefault.jpg" }
-    val primaryUrl = highResUrl ?: fallbackUrl
+    val upgradedFallback = upgradeMusicArtworkUrl(fallbackUrl)
+    val isSquareMusicArt = upgradedFallback != null && (
+        upgradedFallback.contains("googleusercontent.com") ||
+            upgradedFallback.contains("mzstatic.com")
+        )
+    val ytId = videoId?.takeIf { !it.startsWith("am:") && it.length in 10..12 }
+
+    val primaryUrl: String?
+    val secondaryUrl: String?
+    if (isSquareMusicArt) {
+        primaryUrl = upgradedFallback
+        secondaryUrl = ytId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+    } else {
+        primaryUrl = ytId?.let { "https://i.ytimg.com/vi/$it/maxresdefault.jpg" } ?: upgradedFallback
+        secondaryUrl = upgradedFallback ?: ytId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+    }
     if (primaryUrl == null) return
 
-    val fallbackOnError = highResUrl != null && fallbackUrl != null && highResUrl != fallbackUrl
+    val fallbackOnError = secondaryUrl != null && secondaryUrl != primaryUrl
     val shimmerPlaceholder = if (loadingPlaceholder != null) placeholder { loadingPlaceholder() } else null
 
     GlideImage(
@@ -47,7 +81,7 @@ fun ArtworkImage(
         loading = shimmerPlaceholder,
         requestBuilderTransform = { builder ->
             val tuned = requestBuilder(builder)
-            if (fallbackOnError) tuned.error(fallbackUrl) else tuned
+            if (fallbackOnError) tuned.error(secondaryUrl) else tuned
         },
     )
 }

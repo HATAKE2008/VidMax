@@ -48,6 +48,9 @@ interface SongHistoryDao {
     @Query("SELECT isFavorite FROM song_history WHERE videoId = :videoId")
     suspend fun isFavorite(videoId: String): Boolean?
 
+    @Query("DELETE FROM song_history WHERE videoId = :videoId")
+    suspend fun deleteSong(videoId: String)
+
     @Query("DELETE FROM song_history")
     suspend fun clearHistory()
 }

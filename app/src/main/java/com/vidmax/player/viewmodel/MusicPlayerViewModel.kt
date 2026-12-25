@@ -27,21 +27,21 @@ data class OnlinePlayerUiState(
     val error: String? = null,
     val queue: List<SongItem> = emptyList(),
     val queueIndex: Int = -1,
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
 )
 
 @HiltViewModel
 class MusicPlayerViewModel @Inject constructor(
     application: Application,
-    private val repository: MusicRepository
+    private val repository: MusicRepository,
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(OnlinePlayerUiState())
     val uiState: StateFlow<OnlinePlayerUiState> = _uiState.asStateFlow()
 
     private val streamUrlCache = mutableMapOf<String, String>()
-
     private var exoPlayer: ExoPlayer? = null
+    private var isAppendingRadio = false
 
     private fun getOrCreatePlayer(): ExoPlayer {
         if (exoPlayer == null) {
@@ -65,7 +65,7 @@ class MusicPlayerViewModel @Inject constructor(
                         _uiState.value = _uiState.value.copy(
                             isLoadingStream = false,
                             isPlaying = false,
-                            error = ErrorMessages.friendly(error.localizedMessage)
+                            error = ErrorMessages.friendly(error.localizedMessage),
                         )
                     }
                 })
@@ -79,75 +79,145 @@ class MusicPlayerViewModel @Inject constructor(
             currentSong = song,
             isLoadingStream = true,
             error = null,
-            queue = emptyList(),
-            queueIndex = -1
+            queue = listOf(song),
+            queueIndex = 0,
         )
 
         viewModelScope.launch {
-            checkFavoriteStatus(song.videoId)
-            repository.saveToHistory(song)
-
-            val cachedUrl = streamUrlCache[song.videoId]
-            if (cachedUrl != null) {
-                startPlayback(cachedUrl)
-                loadRelatedSongs(song.videoId)
+            val playable = repository.ensurePlayableSong(song)
+            if (playable.videoId.startsWith("am:")) {
+                _uiState.value = _uiState.value.copy(
+                    isLoadingStream = false,
+                    error = "Could not match playable stream for ${song.title}",
+                )
                 return@launch
             }
 
-            repository.getAudioStreamUrl(song.videoId)
+            _uiState.value = _uiState.value.copy(
+                currentSong = playable,
+                queue = listOf(playable),
+                queueIndex = 0,
+            )
+            checkFavoriteStatus(playable.videoId)
+            repository.saveToHistory(playable)
+
+            val cachedUrl = streamUrlCache[playable.videoId]
+            if (cachedUrl != null) {
+                startPlayback(cachedUrl)
+                loadRelatedSongs(playable.videoId)
+                return@launch
+            }
+
+            repository.getAudioStreamUrl(playable.videoId)
                 .onSuccess { url ->
-                    streamUrlCache[song.videoId] = url
+                    streamUrlCache[playable.videoId] = url
                     startPlayback(url)
-                    loadRelatedSongs(song.videoId)
+                    loadRelatedSongs(playable.videoId)
                 }
                 .onFailure { error ->
                     _uiState.value = _uiState.value.copy(
                         isLoadingStream = false,
-                        error = ErrorMessages.friendly(error.localizedMessage)
+                        error = ErrorMessages.friendly(error.localizedMessage),
                     )
                 }
         }
     }
 
-    // 🌸 NEW: play a whole list as queue (used by playlist cards)
+    fun startSongRadio(song: SongItem) {
+        playSong(song)
+    }
+
+    fun playNext(song: SongItem) {
+        val state = _uiState.value
+        if (state.currentSong == null || state.queue.isEmpty()) {
+            playSong(song)
+            return
+        }
+        val insertPos = (state.queueIndex + 1).coerceIn(0, state.queue.size)
+        val mutable = state.queue.toMutableList()
+        val existingAfter = mutable.indexOfFirst { it.videoId == song.videoId }
+        if (existingAfter > state.queueIndex) {
+            mutable.removeAt(existingAfter)
+        }
+        val safePos = insertPos.coerceIn(0, mutable.size)
+        mutable.add(safePos, song)
+        _uiState.value = state.copy(queue = mutable)
+        prewarmTrack(song)
+    }
+
+    fun addToQueue(song: SongItem) {
+        val state = _uiState.value
+        if (state.currentSong == null || state.queue.isEmpty()) {
+            playSong(song)
+            return
+        }
+        if (state.queue.any { it.videoId == song.videoId }) return
+        _uiState.value = state.copy(queue = state.queue + song)
+    }
+
     fun playQueue(songs: List<SongItem>, startIndex: Int = 0) {
         if (songs.isEmpty()) return
-        _uiState.value = _uiState.value.copy(queue = songs, queueIndex = startIndex)
-        playSongFromQueue(startIndex)
+        val safeIndex = startIndex.coerceIn(0, songs.lastIndex)
+        _uiState.value = _uiState.value.copy(queue = songs, queueIndex = safeIndex)
+        playSongFromQueue(safeIndex)
     }
 
     fun playSongFromQueue(index: Int) {
         val queue = _uiState.value.queue
         if (index !in queue.indices) return
-        val song = queue[index]
+        val rawSong = queue[index]
         _uiState.value = _uiState.value.copy(
-            currentSong = song,
+            currentSong = rawSong,
             isLoadingStream = true,
             error = null,
-            queueIndex = index
+            queueIndex = index,
         )
 
         viewModelScope.launch {
-            checkFavoriteStatus(song.videoId)
-            repository.saveToHistory(song)
-
-            val cachedUrl = streamUrlCache[song.videoId]
-            if (cachedUrl != null) {
-                startPlayback(cachedUrl)
+            val playable = repository.ensurePlayableSong(rawSong)
+            if (playable.videoId.startsWith("am:")) {
+                _uiState.value = _uiState.value.copy(
+                    isLoadingStream = false,
+                    error = "Could not match playable stream for ${rawSong.title}",
+                )
                 return@launch
             }
 
-            repository.getAudioStreamUrl(song.videoId)
-                .onSuccess { url ->
-                    streamUrlCache[song.videoId] = url
-                    startPlayback(url)
-                }
-                .onFailure { error ->
-                    _uiState.value = _uiState.value.copy(
-                        isLoadingStream = false,
-                        error = ErrorMessages.friendly(error.localizedMessage)
-                    )
-                }
+            if (playable.videoId != rawSong.videoId) {
+                val updatedQueue = _uiState.value.queue.toMutableList()
+                if (index in updatedQueue.indices) updatedQueue[index] = playable
+                _uiState.value = _uiState.value.copy(currentSong = playable, queue = updatedQueue)
+            }
+
+            checkFavoriteStatus(playable.videoId)
+            repository.saveToHistory(playable)
+
+            val cachedUrl = streamUrlCache[playable.videoId]
+            if (cachedUrl != null) {
+                startPlayback(cachedUrl)
+            } else {
+                repository.getAudioStreamUrl(playable.videoId)
+                    .onSuccess { url ->
+                        streamUrlCache[playable.videoId] = url
+                        startPlayback(url)
+                    }
+                    .onFailure { error ->
+                        _uiState.value = _uiState.value.copy(
+                            isLoadingStream = false,
+                            error = ErrorMessages.friendly(error.localizedMessage),
+                        )
+                    }
+            }
+
+            // Pre-warm next track stream URL for instant skip
+            _uiState.value.queue.getOrNull(index + 1)?.let { prewarmTrack(it) }
+
+            // Endless radio continuation when approaching the end of the queue
+            val currentQueue = _uiState.value.queue
+            if (index >= currentQueue.size - 2 && !isAppendingRadio) {
+                val tailSeed = currentQueue.lastOrNull()?.videoId ?: playable.videoId
+                appendRadioContinuation(tailSeed)
+            }
         }
     }
 
@@ -169,17 +239,49 @@ class MusicPlayerViewModel @Inject constructor(
 
     private fun loadRelatedSongs(videoId: String) {
         viewModelScope.launch {
-            // 🌸 Meld-style radio: seed related tracks + user's most-played/favorites,
-            // diversified so the queue feels fresh and keeps playing on its own.
-            repository.getRadioQueue(videoId, limit = 30)
+            repository.getRadioQueue(videoId, limit = 35)
                 .onSuccess { radio ->
-                    val currentSong = _uiState.value.currentSong
-                    val current = currentSong?.let { listOf(it) } ?: emptyList()
+                    val currentSong = _uiState.value.currentSong ?: return@onSuccess
+                    if (currentSong.videoId != videoId) return@onSuccess
+                    val updatedQueue = listOf(currentSong) + radio
                     _uiState.value = _uiState.value.copy(
-                        queue = current + radio,
-                        queueIndex = 0
+                        queue = updatedQueue,
+                        queueIndex = 0,
+                    )
+                    updatedQueue.getOrNull(1)?.let { prewarmTrack(it) }
+                }
+        }
+    }
+
+    private fun appendRadioContinuation(seedVideoId: String) {
+        isAppendingRadio = true
+        viewModelScope.launch {
+            try {
+                val existingIds = _uiState.value.queue.map { it.videoId }.toSet()
+                val more = repository.getRadioQueue(
+                    seedVideoId = seedVideoId,
+                    limit = 20,
+                    excludeIds = existingIds,
+                ).getOrDefault(emptyList())
+                if (more.isNotEmpty()) {
+                    _uiState.value = _uiState.value.copy(
+                        queue = _uiState.value.queue + more,
                     )
                 }
+            } finally {
+                isAppendingRadio = false
+            }
+        }
+    }
+
+    private fun prewarmTrack(song: SongItem) {
+        viewModelScope.launch {
+            val playable = repository.ensurePlayableSong(song)
+            if (playable.videoId.startsWith("am:")) return@launch
+            if (streamUrlCache.containsKey(playable.videoId)) return@launch
+            repository.getAudioStreamUrl(playable.videoId).onSuccess { url ->
+                streamUrlCache[playable.videoId] = url
+            }
         }
     }
 
@@ -195,17 +297,13 @@ class MusicPlayerViewModel @Inject constructor(
             isLoadingStream = false,
             isPlaying = true,
             position = 0L,
-            duration = 0L
+            duration = 0L,
         )
     }
 
     fun togglePlayPause() {
         val player = exoPlayer ?: return
-        if (player.isPlaying) {
-            player.pause()
-        } else {
-            player.play()
-        }
+        if (player.isPlaying) player.pause() else player.play()
     }
 
     fun seekTo(position: Long) {
@@ -228,7 +326,7 @@ class MusicPlayerViewModel @Inject constructor(
         val newFav = !_uiState.value.isFavorite
         _uiState.value = _uiState.value.copy(isFavorite = newFav)
         viewModelScope.launch {
-            repository.setFavorite(song.videoId, newFav)
+            repository.toggleFavoriteForSong(song)
         }
     }
 
