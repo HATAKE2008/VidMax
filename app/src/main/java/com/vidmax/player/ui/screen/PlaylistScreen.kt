@@ -38,6 +38,7 @@ fun PlaylistScreen(
       modifier =
           Modifier.fillMaxSize()
               .background(MaterialTheme.colorScheme.background)
+              .statusBarsPadding()
               .padding(horizontal = 16.dp)) {
         Spacer(modifier = Modifier.height(12.dp))
 

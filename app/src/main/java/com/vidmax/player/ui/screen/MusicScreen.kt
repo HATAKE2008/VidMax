@@ -46,6 +46,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,6 +55,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -81,6 +85,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -93,13 +98,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -108,12 +117,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.signature.ObjectKey
 import com.vidmax.player.R
 import com.vidmax.player.data.model.AudioItem
+import com.vidmax.player.ui.components.GlassActionGroupPill
+import com.vidmax.player.ui.components.GlassCircleButton
+import com.vidmax.player.ui.components.GlassEdgeStrokes
+import com.vidmax.player.ui.components.GlassTopScrim
+import com.vidmax.player.ui.components.glassBackdropSource
+import com.vidmax.player.ui.components.glassCapsuleBackdrop
+import com.vidmax.player.ui.components.glassEdgeRim
+import com.vidmax.player.ui.components.glassSurfaceBackdrop
+import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.viewmodel.LibraryViewModel
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -505,288 +524,72 @@ fun MusicScreen(
   }
 
   // --- MAIN LAYOUT ---
-  Column(
+  val colors = MaterialTheme.colorScheme
+  val isDark = colors.background.luminance() < 0.5f
+  val density = LocalDensity.current
+  val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+  val musicBackdrop = rememberGlassBackdrop(backgroundColor = colors.background)
+  var headerHeightPx by remember { mutableIntStateOf(0) }
+  val topContentInset = if (headerHeightPx > 0) {
+    with(density) { headerHeightPx.toDp() }
+  } else {
+    statusBarTop + 114.dp
+  }
+
+  val currentTabLabel = when (currentTab) {
+    "Songs" -> stringResource(R.string.msc_tab_songs)
+    "Folders" -> stringResource(R.string.msc_tab_folders)
+    "Playlists" -> stringResource(R.string.msc_tab_playlists)
+    "Favorites" -> stringResource(R.string.msc_tab_favorites)
+    else -> currentTab
+  }
+
+  val tabsList = listOf("Songs", "Folders", "Playlists", "Favorites")
+  val selectedTabIndex = tabsList.indexOf(currentTab).coerceAtLeast(0)
+
+  Box(
       modifier = Modifier
           .fillMaxSize()
-          .background(MaterialTheme.colorScheme.background)
-          .padding(horizontal = 16.dp)
+          .background(colors.background)
           .nestedScroll(nestedScrollConnection)) {
-    Spacer(modifier = Modifier.height(6.dp))
-
-    if (inSelectionMode) {
-      Row(
-          modifier = Modifier
-              .fillMaxWidth()
-              .padding(vertical = 6.dp)
-              .clip(RoundedCornerShape(12.dp))
-              .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))
-              .padding(horizontal = 8.dp, vertical = 4.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          IconButton(onClick = { selectedAudioIds = emptySet() }) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_tabler_x),
-                contentDescription = "Close",
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.size(24.dp)
-            )
-          }
-          Text(
-              text = stringResource(R.string.msc_selected_count, selectedAudioIds.size),
-              color = MaterialTheme.colorScheme.onBackground,
-              fontSize = 16.sp,
-              fontWeight = FontWeight.Bold
-          )
-        }
-        Row {
-          IconButton(onClick = { showAddToPlaylistDialog = true }) {
-            Icon(
-                ImageVector.vectorResource(R.drawable.ic_tabler_plus),
-                contentDescription = "Add to Playlist",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(26.dp)
-            )
-          }
-
-          IconButton(
-              onClick = {
-                selectedAudioIds = if (selectedAudioIds.size == displayedList.size) {
-                  emptySet()
-                } else {
-                  displayedList.map { it.id }.toSet()
-                }
-              }) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_tabler_checkbox),
-                contentDescription = "Select All",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
-            )
-          }
-          IconButton(
-              onClick = {
-                val uris = selectedAudioIds.mapNotNull { id ->
-                  displayedList.find { it.id == id }?.path?.let { getAudioUriFromPathForMulti(context, it) }
-                }.toCollection(ArrayList())
-
-                if (uris.isNotEmpty()) {
-                  val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                    type = "audio/*"
-                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                  }
-                  context.startActivity(Intent.createChooser(intent, context.getString(R.string.msc_share_audios_title, uris.size)))
-                  selectedAudioIds = emptySet()
-                }
-              }) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_tabler_share),
-                contentDescription = "Share",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
-            )
-          }
-          IconButton(onClick = { showDeleteConfirmDialog = true }) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_tabler_trash),
-                contentDescription = "Delete",
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(24.dp)
-            )
-          }
-        }
-      }
-    } else {
-      Row(
-          modifier = Modifier
-              .fillMaxWidth()
-              .padding(bottom = 6.dp, top = 4.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          if (currentTab == "Playlists" && activePlaylist != null) {
-            IconButton(onClick = { activePlaylist = null }) {
-              Icon(ImageVector.vectorResource(R.drawable.ic_tabler_arrow_left), contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground)
-            }
-          } else if (currentTab == "Albums" && activeAlbumName != null) {
-            IconButton(onClick = { activeAlbumName = null }) {
-              Icon(ImageVector.vectorResource(R.drawable.ic_tabler_arrow_left), contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground)
-            }
-          } else if (currentTab == "Folders" && activeFolderName != null) {
-            IconButton(onClick = { activeFolderName = null }) {
-              Icon(ImageVector.vectorResource(R.drawable.ic_tabler_arrow_left), contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground)
-            }
-          }
-
-          val titleText = when {
-            currentTab == "Playlists" && activePlaylist != null -> activePlaylist!!.name
-            currentTab == "Albums" && activeAlbumName != null -> activeAlbumName!!
-            currentTab == "Folders" && activeFolderName != null -> activeFolderName!!
-            else -> stringResource(R.string.msc_title_music)
-          }
-
-          Text(
-              text = titleText,
-              color = MaterialTheme.colorScheme.onBackground,
-              fontSize = 24.sp,
-              fontWeight = FontWeight.ExtraBold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.weight(1f, fill = false)
-          )
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          IconButton(onClick = { isMusicSearchOpen = true }, modifier = Modifier.size(48.dp)) {
-            Icon(painterResource(id = R.drawable.ic_tabler_search), contentDescription = "Search", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(24.dp))
-          }
-          IconButton(onClick = onSettingsClick, modifier = Modifier.size(48.dp)) {
-            Icon(ImageVector.vectorResource(R.drawable.ic_tabler_settings), contentDescription = "Settings", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(24.dp))
-          }
-        }
-      }
-    }
-
-    val currentTabLabel = when (currentTab) {
-      "Songs" -> stringResource(R.string.msc_tab_songs)
-      "Folders" -> stringResource(R.string.msc_tab_folders)
-      "Playlists" -> stringResource(R.string.msc_tab_playlists)
-      "Favorites" -> stringResource(R.string.msc_tab_favorites)
-      else -> currentTab
-    }
-
-    // 🚀 FULL WIDTH, PROPERLY SIZED NAVIGATION TAB BAR 🚀
-    val tabsList = listOf("Songs", "Folders", "Playlists", "Favorites")
-    val selectedTabIndex = tabsList.indexOf(currentTab).coerceAtLeast(0)
-
-    AnimatedVisibility(
-        visible = isTabBarVisible,
-        enter = expandVertically(animationSpec = tween(250)) + fadeIn(animationSpec = tween(250)),
-        exit = shrinkVertically(animationSpec = tween(250)) + fadeOut(animationSpec = tween(250))
-    ) {
-      Row(
-          modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-          horizontalArrangement = Arrangement.Center 
-      ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth() // <-- FULL WIDTH
-                .height(48.dp) // <-- INCREASED HEIGHT FOR BETTER LOOK
-                .clip(RoundedCornerShape(50)) 
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                .padding(4.dp)
-        ) {
-          val tabWidth = maxWidth / tabsList.size
-          val indicatorOffset by animateDpAsState(
-              targetValue = tabWidth * selectedTabIndex,
-              animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-              label = "indicatorOffset"
-          )
-
-          Box(
-              modifier = Modifier
-                  .offset(x = indicatorOffset)
-                  .width(tabWidth)
-                  .fillMaxHeight()
-                  .clip(RoundedCornerShape(50))
-                  .background(MaterialTheme.colorScheme.primary)
-          )
-
-          Row(
-              modifier = Modifier.fillMaxSize(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically) {
-            TabItem(
-                title = stringResource(R.string.msc_tab_songs),
-                isSelected = currentTab == "Songs",
-                onClick = {
-                  currentTab = "Songs"
-                  activePlaylist = null
-                  activeAlbumName = null
-                  activeFolderName = null
-                }) { tint, scale ->
-              Icon(painterResource(id = R.drawable.ic_tabler_music), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp).scale(scale))
-            }
-
-            TabItem(
-                title = stringResource(R.string.msc_tab_folders),
-                isSelected = currentTab == "Folders",
-                onClick = {
-                  currentTab = "Folders"
-                  activePlaylist = null
-                  activeAlbumName = null
-                  activeFolderName = null
-                }) { tint, scale ->
-              Icon(painterResource(id = R.drawable.ic_tabler_folder), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp).scale(scale))
-            }
-
-            TabItem(
-                title = stringResource(R.string.msc_tab_playlists),
-                isSelected = currentTab == "Playlists",
-                onClick = {
-                  currentTab = "Playlists"
-                  activePlaylist = null
-                  activeAlbumName = null
-                  activeFolderName = null
-                }) { tint, scale ->
-              Icon(painterResource(id = R.drawable.ic_tabler_playlist), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp).scale(scale))
-            }
-
-            TabItem(
-                title = stringResource(R.string.msc_tab_favorites),
-                isSelected = currentTab == "Favorites",
-                onClick = {
-                  currentTab = "Favorites"
-                  activePlaylist = null
-                  activeAlbumName = null
-                  activeFolderName = null
-                }) { tint, scale ->
-              Icon(ImageVector.vectorResource(R.drawable.ic_tabler_heart), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp).scale(scale))
-            }
-          }
-        }
-      }
-    }
-
-    Spacer(modifier = Modifier.height(10.dp))
-
-    // HEADER TEXT COUNTS
-    if ((currentTab != "Playlists" || activePlaylist != null) &&
-        (currentTab != "Albums" || activeAlbumName != null) &&
-        (currentTab != "Folders" || activeFolderName != null)) {
-      Text(
-          text = pluralStringResource(R.plurals.msc_songs_count, displayedList.size, displayedList.size),
-          color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
-          fontSize = 15.sp,
-          fontWeight = FontWeight.Bold,
-          modifier = Modifier.padding(bottom = 6.dp)
-      )
-    } else if (currentTab == "Albums" && activeAlbumName == null) {
-      Text(
-          text = pluralStringResource(R.plurals.msc_albums_count, albumsMap.size, albumsMap.size),
-          color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
-          fontSize = 15.sp,
-          fontWeight = FontWeight.Bold,
-          modifier = Modifier.padding(bottom = 6.dp)
-      )
-    } else if (currentTab == "Folders" && activeFolderName == null) {
-      Text(
-          text = pluralStringResource(R.plurals.msc_folders_count, foldersMap.size, foldersMap.size),
-          color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
-          fontSize = 15.sp,
-          fontWeight = FontWeight.Bold,
-          modifier = Modifier.padding(bottom = 6.dp)
-      )
-    }
-
-    // MAIN CONTENT AREA
-    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+    // Full-bleed scrolling list captured by musicBackdrop
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .glassBackdropSource(musicBackdrop)) {
       LazyColumn(
           state = listState,
           modifier = Modifier.fillMaxSize(),
           verticalArrangement = Arrangement.spacedBy(10.dp),
-          contentPadding = PaddingValues(bottom = 160.dp)) {
+          contentPadding = PaddingValues(
+              start = 16.dp,
+              end = 16.dp,
+              top = topContentInset + 6.dp,
+              bottom = 160.dp)) {
+
+        // HEADER TEXT COUNTS (scroll cleanly behind transparent top bar)
+        item(key = "music_count") {
+          val countText = when {
+            (currentTab != "Playlists" || activePlaylist != null) &&
+                (currentTab != "Albums" || activeAlbumName != null) &&
+                (currentTab != "Folders" || activeFolderName != null) ->
+              pluralStringResource(R.plurals.msc_songs_count, displayedList.size, displayedList.size)
+            currentTab == "Albums" && activeAlbumName == null ->
+              pluralStringResource(R.plurals.msc_albums_count, albumsMap.size, albumsMap.size)
+            currentTab == "Folders" && activeFolderName == null ->
+              pluralStringResource(R.plurals.msc_folders_count, foldersMap.size, foldersMap.size)
+            else -> null
+          }
+          if (countText != null) {
+            Text(
+                text = countText,
+                color = colors.onSurfaceVariant.copy(alpha = 0.78f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+            )
+          }
+        }
         
         if (currentTab == "Albums" && activeAlbumName == null) {
           if (albumsMap.isEmpty()) {
@@ -950,6 +753,306 @@ fun MusicScreen(
         }
       }
     }
+
+    // FLOATING TRANSPARENT GLASS HEADER
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .fillMaxWidth()
+            .zIndex(2f)) {
+      GlassTopScrim(
+          modifier = Modifier.matchParentSize(),
+          backgroundColor = colors.background)
+      Column(
+          modifier = Modifier
+              .fillMaxWidth()
+              .statusBarsPadding()
+              .onSizeChanged { headerHeightPx = it.height }
+              .padding(horizontal = 16.dp)) {
+        if (inSelectionMode) {
+          Row(
+              modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(top = 6.dp, bottom = 6.dp)
+                  .clip(RoundedCornerShape(22.dp))
+                  .glassSurfaceBackdrop(
+                      backdrop = musicBackdrop,
+                      isDark = isDark,
+                      fallbackColor = colors.surfaceContainer,
+                      cornerRadius = 22.dp,
+                      blurRadius = 22.dp,
+                      stroke = if (isDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight)
+                  .padding(horizontal = 6.dp, vertical = 4.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              IconButton(onClick = { selectedAudioIds = emptySet() }) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_tabler_x),
+                    contentDescription = "Close",
+                    tint = if (isDark) Color.White else colors.onBackground,
+                    modifier = Modifier.size(22.dp)
+                )
+              }
+              Text(
+                  text = stringResource(R.string.msc_selected_count, selectedAudioIds.size),
+                  color = if (isDark) Color.White else colors.onBackground,
+                  fontSize = 15.sp,
+                  fontWeight = FontWeight.SemiBold
+              )
+            }
+            Row {
+              IconButton(onClick = { showAddToPlaylistDialog = true }) {
+                Icon(
+                    ImageVector.vectorResource(R.drawable.ic_tabler_plus),
+                    contentDescription = "Add to Playlist",
+                    tint = if (isDark) Color.White.copy(alpha = 0.92f) else colors.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+              }
+              IconButton(
+                  onClick = {
+                    selectedAudioIds = if (selectedAudioIds.size == displayedList.size) {
+                      emptySet()
+                    } else {
+                      displayedList.map { it.id }.toSet()
+                    }
+                  }) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_tabler_checkbox),
+                    contentDescription = "Select All",
+                    tint = if (isDark) Color.White.copy(alpha = 0.92f) else colors.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+              }
+              IconButton(
+                  onClick = {
+                    val uris = selectedAudioIds.mapNotNull { id ->
+                      displayedList.find { it.id == id }?.path?.let { getAudioUriFromPathForMulti(context, it) }
+                    }.toCollection(ArrayList())
+
+                    if (uris.isNotEmpty()) {
+                      val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                        type = "audio/*"
+                        putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                      }
+                      context.startActivity(Intent.createChooser(intent, context.getString(R.string.msc_share_audios_title, uris.size)))
+                      selectedAudioIds = emptySet()
+                    }
+                  }) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_tabler_share),
+                    contentDescription = "Share",
+                    tint = if (isDark) Color.White.copy(alpha = 0.92f) else colors.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+              }
+              IconButton(onClick = { showDeleteConfirmDialog = true }) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_tabler_trash),
+                    contentDescription = "Delete",
+                    tint = colors.error,
+                    modifier = Modifier.size(22.dp)
+                )
+              }
+            }
+          }
+        } else {
+          Row(
+              modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(top = 6.dp, bottom = 6.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)) {
+              val hasBack = (currentTab == "Playlists" && activePlaylist != null) ||
+                  (currentTab == "Albums" && activeAlbumName != null) ||
+                  (currentTab == "Folders" && activeFolderName != null)
+              if (hasBack) {
+                GlassCircleButton(
+                    backdrop = musicBackdrop,
+                    onClick = {
+                      when (currentTab) {
+                        "Playlists" -> activePlaylist = null
+                        "Albums" -> activeAlbumName = null
+                        "Folders" -> activeFolderName = null
+                      }
+                    },
+                    contentDescription = "Back",
+                    size = 38.dp) {
+                  Icon(
+                      ImageVector.vectorResource(R.drawable.ic_tabler_arrow_left),
+                      contentDescription = null,
+                      tint = if (isDark) Color.White.copy(alpha = 0.92f) else colors.onSurface,
+                      modifier = Modifier.size(20.dp))
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+              }
+
+              val titleText = when {
+                currentTab == "Playlists" && activePlaylist != null -> activePlaylist!!.name
+                currentTab == "Albums" && activeAlbumName != null -> activeAlbumName!!
+                currentTab == "Folders" && activeFolderName != null -> activeFolderName!!
+                else -> stringResource(R.string.msc_title_music)
+              }
+
+              Text(
+                  text = titleText,
+                  color = colors.onBackground,
+                  fontSize = 26.sp,
+                  fontWeight = FontWeight.Bold,
+                  letterSpacing = (-0.5).sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+              )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              GlassActionGroupPill(backdrop = musicBackdrop) {
+                IconButton(
+                    onClick = { isMusicSearchOpen = true },
+                    modifier = Modifier.size(36.dp)) {
+                  Icon(
+                      painterResource(id = R.drawable.ic_tabler_search),
+                      contentDescription = "Search",
+                      tint = if (isDark) Color.White.copy(alpha = 0.92f) else colors.onSurface,
+                      modifier = Modifier.size(20.dp))
+                }
+              }
+              GlassCircleButton(
+                  backdrop = musicBackdrop,
+                  onClick = onSettingsClick,
+                  contentDescription = "Settings",
+                  size = 40.dp) {
+                Icon(
+                    ImageVector.vectorResource(R.drawable.ic_tabler_settings),
+                    contentDescription = null,
+                    tint = if (isDark) Color.White.copy(alpha = 0.92f) else colors.onSurface,
+                    modifier = Modifier.size(20.dp))
+              }
+            }
+          }
+        }
+
+        AnimatedVisibility(
+            visible = isTabBarVisible,
+            enter = expandVertically(animationSpec = tween(250)) + fadeIn(animationSpec = tween(250)),
+            exit = shrinkVertically(animationSpec = tween(250)) + fadeOut(animationSpec = tween(250))
+        ) {
+          Row(
+              modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+              horizontalArrangement = Arrangement.Center
+          ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.Black.copy(alpha = if (isDark) 0.24f else 0.08f),
+                        spotColor = Color.Black.copy(alpha = if (isDark) 0.36f else 0.14f))
+                    .clip(CircleShape)
+                    .glassCapsuleBackdrop(
+                        backdrop = musicBackdrop,
+                        isDark = isDark,
+                        fallbackColor = colors.surfaceContainer,
+                        blurRadius = 22.dp,
+                        stroke = if (isDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight)
+                    .padding(3.5.dp)
+            ) {
+              val tabWidth = maxWidth / tabsList.size
+              val indicatorOffset by animateDpAsState(
+                  targetValue = tabWidth * selectedTabIndex,
+                  animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                  label = "indicatorOffset"
+              )
+
+              Box(
+                  modifier = Modifier
+                      .offset(x = indicatorOffset)
+                      .width(tabWidth)
+                      .fillMaxHeight()
+                      .clip(CircleShape)
+                      .background(
+                          if (isDark) Color.White.copy(alpha = 0.16f)
+                          else Color.White.copy(alpha = 0.80f))
+                      .background(
+                          Brush.verticalGradient(
+                              colors = if (isDark) listOf(
+                                  Color.White.copy(alpha = 0.12f),
+                                  Color.Transparent,
+                                  Color.White.copy(alpha = 0.04f))
+                              else listOf(
+                                  Color.White.copy(alpha = 0.45f),
+                                  Color.Transparent)))
+                      .glassEdgeRim(
+                          config = if (isDark) GlassEdgeStrokes.IndicatorDark else GlassEdgeStrokes.IndicatorLight,
+                          isDark = isDark)
+              )
+
+              Row(
+                  modifier = Modifier.fillMaxSize(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically) {
+                TabItem(
+                    title = stringResource(R.string.msc_tab_songs),
+                    isSelected = currentTab == "Songs",
+                    onClick = {
+                      currentTab = "Songs"
+                      activePlaylist = null
+                      activeAlbumName = null
+                      activeFolderName = null
+                    }) { tint, scale ->
+                  Icon(painterResource(id = R.drawable.ic_tabler_music), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
+                }
+
+                TabItem(
+                    title = stringResource(R.string.msc_tab_folders),
+                    isSelected = currentTab == "Folders",
+                    onClick = {
+                      currentTab = "Folders"
+                      activePlaylist = null
+                      activeAlbumName = null
+                      activeFolderName = null
+                    }) { tint, scale ->
+                  Icon(painterResource(id = R.drawable.ic_tabler_folder), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
+                }
+
+                TabItem(
+                    title = stringResource(R.string.msc_tab_playlists),
+                    isSelected = currentTab == "Playlists",
+                    onClick = {
+                      currentTab = "Playlists"
+                      activePlaylist = null
+                      activeAlbumName = null
+                      activeFolderName = null
+                    }) { tint, scale ->
+                  Icon(painterResource(id = R.drawable.ic_tabler_playlist), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
+                }
+
+                TabItem(
+                    title = stringResource(R.string.msc_tab_favorites),
+                    isSelected = currentTab == "Favorites",
+                    onClick = {
+                      currentTab = "Favorites"
+                      activePlaylist = null
+                      activeAlbumName = null
+                      activeFolderName = null
+                    }) { tint, scale ->
+                  Icon(ImageVector.vectorResource(R.drawable.ic_tabler_heart), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }
 
   if (isMusicSearchOpen) {
@@ -969,14 +1072,19 @@ fun RowScope.TabItem(
     onClick: () -> Unit,
     icon: @Composable (Color, Float) -> Unit
 ) {
+  val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
   val contentColor by animateColorAsState(
-      targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+      targetValue = if (isSelected) {
+        if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
+      } else {
+        if (isDark) Color.White.copy(alpha = 0.60f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f)
+      },
       animationSpec = tween(200),
       label = "colorAnim"
   )
 
   val iconScale by animateFloatAsState(
-      targetValue = if (isSelected) 1.15f else 1.0f,
+      targetValue = if (isSelected) 1.08f else 1.0f,
       animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
       label = "scaleAnim"
   )
@@ -994,8 +1102,8 @@ fun RowScope.TabItem(
     Text(
         text = title,
         color = contentColor,
-        fontSize = 12.sp, // <-- INCREASED TEXT SIZE
-        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+        fontSize = 12.sp,
+        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )

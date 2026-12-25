@@ -62,6 +62,7 @@ import com.vidmax.player.ui.components.UpdateResultDialog
 import com.vidmax.player.ui.components.glassBackdropSource
 import com.vidmax.player.ui.components.glassCapsuleBackdrop
 import com.vidmax.player.ui.components.glassEdgeRim
+import com.vidmax.player.ui.components.glassSurfaceBackdrop
 import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.utils.UpdateChecker
 import com.vidmax.player.viewmodel.LibraryViewModel
@@ -235,7 +236,7 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
         Scaffold(
             modifier = Modifier.glassBackdropSource(backdropState),
             containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+            contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)
         ) { paddingValues ->
             Box(
                 modifier = Modifier
@@ -319,31 +320,57 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
 
         Column(modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
 
-            // MINI PLAYER BAR (Local Music)
+            // MINI PLAYER BAR (Local Music — Liquid Glass)
+            val miniColors = MaterialTheme.colorScheme
+            val miniIsDark = miniColors.background.luminance() < 0.5f
+            val miniShape = RoundedCornerShape(22.dp)
             AnimatedVisibility(
                 visible = showMusicRecentBar && !isScrollingDown.value,
-                enter = slideInVertically(initialOffsetY = { it }),
-                exit = slideOutVertically(targetOffsetY = { it })
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(180)),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(150))
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp)
+                        .padding(horizontal = 16.dp)
                         .padding(bottom = 8.dp)
-                        .shadow(12.dp, RoundedCornerShape(50), spotColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))
-                        .clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
+                        .shadow(
+                            elevation = 14.dp,
+                            shape = miniShape,
+                            ambientColor = Color.Black.copy(alpha = if (miniIsDark) 0.28f else 0.10f),
+                            spotColor = Color.Black.copy(alpha = if (miniIsDark) 0.44f else 0.20f)
+                        )
+                        .clip(miniShape)
+                        .glassSurfaceBackdrop(
+                            backdrop = backdropState,
+                            isDark = miniIsDark,
+                            fallbackColor = miniColors.surfaceContainer,
+                            cornerRadius = 22.dp,
+                            blurRadius = 22.dp,
+                            stroke = if (miniIsDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight
+                        )
                         .clickable { isMusicPlayerOpen = true }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 10.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(52.dp)
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(
+                                    if (miniIsDark) Color.White.copy(alpha = 0.08f)
+                                    else miniColors.surfaceVariant
+                                )
+                                .border(
+                                    width = 0.6.dp,
+                                    color = if (miniIsDark) Color.White.copy(alpha = 0.16f)
+                                    else Color.Black.copy(alpha = 0.08f),
+                                    shape = RoundedCornerShape(11.dp)
+                                )
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
@@ -353,58 +380,35 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(
-                                progress = { 1f },
-                                modifier = Modifier.fillMaxSize(),
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
-                                strokeWidth = 3.dp,
-                                trackColor = Color.Transparent
-                            )
-                            CircularProgressIndicator(
-                                progress = { audioProgress },
-                                modifier = Modifier.fillMaxSize(),
-                                color = MaterialTheme.colorScheme.primary,
-                                strokeWidth = 3.dp,
-                                strokeCap = StrokeCap.Round,
-                                trackColor = Color.Transparent
-                            )
+                            if (albumArtBitmap != null) {
+                                Image(
+                                    bitmap = albumArtBitmap!!,
+                                    contentDescription = "Album Art",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_tabler_music),
+                                    contentDescription = null,
+                                    tint = if (miniIsDark) Color.White.copy(alpha = 0.85f) else miniColors.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surface),
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.28f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (albumArtBitmap != null) {
-                                    Image(
-                                        bitmap = albumArtBitmap!!,
-                                        contentDescription = "Album Art",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_tabler_music),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(Color.Black.copy(alpha = 0.35f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (isAudioPlaying) R.drawable.ic_pause else R.drawable.ic_play
-                                        ),
-                                        contentDescription = "Play/Pause",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (isAudioPlaying) R.drawable.ic_pause else R.drawable.ic_play
+                                    ),
+                                    contentDescription = "Play/Pause",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
                         }
 
@@ -413,63 +417,78 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = recentMusicTitle,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = if (miniIsDark) Color.White else miniColors.onSurface,
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(1.dp))
                             Text(
                                 text = currentArtist.ifEmpty { stringResource(R.string.main_default_artist) },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (miniIsDark) Color.White.copy(alpha = 0.68f) else miniColors.onSurfaceVariant,
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                                    .clickable {
-                                        playerViewModel.clearPlayer()
-                                        viewModel.nextAudio()
-                                    },
-                                contentAlignment = Alignment.Center
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    playerViewModel.clearPlayer()
+                                    viewModel.nextAudio()
+                                },
+                                modifier = Modifier.size(38.dp)
                             ) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_tabler_player_skip_forward),
                                     contentDescription = "Next Track",
-                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    tint = if (miniIsDark) Color.White.copy(alpha = 0.92f) else miniColors.onSurface,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                                    .clickable { viewModel.toggleFavorite(recentMusicPath) },
-                                contentAlignment = Alignment.Center
+                            IconButton(
+                                onClick = { viewModel.toggleFavorite(recentMusicPath) },
+                                modifier = Modifier.size(38.dp)
                             ) {
                                 Icon(
                                     imageVector = if (isFavorite) ImageVector.vectorResource(R.drawable.ic_tabler_heart_filled) else ImageVector.vectorResource(R.drawable.ic_tabler_heart),
                                     contentDescription = "Favorite",
-                                    tint = if (isFavorite) Color.Red else MaterialTheme.colorScheme.onSurface,
+                                    tint = if (isFavorite) Color(0xFFFF3B5C)
+                                    else if (miniIsDark) Color.White.copy(alpha = 0.88f) else miniColors.onSurface,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
+                    }
+
+                    // Thin inset progress track
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 2.dp)
+                            .height(2.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (miniIsDark) Color.White.copy(alpha = 0.14f)
+                                else Color.Black.copy(alpha = 0.10f)
+                            )
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(audioProgress)
+                                .clip(CircleShape)
+                                .background(
+                                    if (miniIsDark) Color.White.copy(alpha = 0.88f)
+                                    else miniColors.primary
+                                )
+                        )
                     }
                 }
             }
@@ -679,7 +698,7 @@ private fun UnifiedFloatingNavBar(
             .widthIn(max = 440.dp)
             .padding(horizontal = 16.dp)
             .padding(bottom = 10.dp)
-            .height(60.dp)
+            .height(62.dp)
             .graphicsLayer { translationX = panelOffset }
             .onGloballyPositioned { coordinates ->
                 barWidthPx = coordinates.size.width.toFloat()
@@ -695,7 +714,7 @@ private fun UnifiedFloatingNavBar(
                 backdrop = backdropState,
                 isDark = isDark,
                 fallbackColor = colors.surfaceContainer,
-                blurRadius = 20.dp,
+                blurRadius = 24.dp,
                 stroke = if (isDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight
             )
     ) {
@@ -732,10 +751,10 @@ private fun UnifiedFloatingNavBar(
                     }
                     .clip(indicatorShape)
                     .drawBehind {
-                        // Neutral frosted pill fill matching KernelSU/Miuix reference
+                        // Neutral frosted pill fill matching iPhone Liquid Glass reference
                         drawRect(
                             color = if (isDark) {
-                                Color.White.copy(alpha = 0.13f + 0.10f * pressProgress)
+                                Color.White.copy(alpha = 0.16f + 0.10f * pressProgress)
                             } else {
                                 Color.Black.copy(alpha = 0.07f + 0.07f * pressProgress)
                             }
@@ -744,11 +763,11 @@ private fun UnifiedFloatingNavBar(
                         drawRect(
                             brush = Brush.verticalGradient(
                                 colors = if (isDark) listOf(
-                                    Color.White.copy(alpha = 0.06f),
+                                    Color.White.copy(alpha = 0.11f),
                                     Color.Transparent,
-                                    Color.White.copy(alpha = 0.035f)
+                                    Color.White.copy(alpha = 0.045f)
                                 ) else listOf(
-                                    Color.White.copy(alpha = 0.32f),
+                                    Color.White.copy(alpha = 0.36f),
                                     Color.Transparent
                                 )
                             )

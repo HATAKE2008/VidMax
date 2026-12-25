@@ -17,12 +17,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.vidmax.player.R
 import com.vidmax.player.data.model.AudioItem
 import com.vidmax.player.data.model.VideoItem
+import com.vidmax.player.ui.components.GlassTopScrim
 import com.vidmax.player.ui.screen.tools.FileReceiveToolScreen
 import com.vidmax.player.ui.screen.tools.FileSendToolScreen
 import com.vidmax.player.ui.screen.tools.MediaInspectorToolScreen
@@ -212,11 +216,15 @@ fun ToolsScreen(
 
 @Composable
 private fun ToolsHubContent(onOpenTool: (ToolRoute) -> Unit) {
-    LazyColumn(
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 150.dp),
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusBarTop + 14.dp, bottom = 150.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -352,6 +360,13 @@ private fun ToolsHubContent(onOpenTool: (ToolRoute) -> Unit) {
                 )
             }
         }
+    }
+        GlassTopScrim(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(statusBarTop + 30.dp)
+        )
     }
 }
 

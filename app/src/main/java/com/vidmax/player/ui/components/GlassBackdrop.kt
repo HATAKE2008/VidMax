@@ -5,6 +5,22 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -13,7 +29,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -31,9 +50,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInWindow
@@ -43,9 +64,13 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.min
@@ -157,7 +182,7 @@ private class GlassBackdropSourceNode(
     }
 }
 
-/** Directional light contributing to a capsule's hemispheric specular rim. */
+/** Directional light contributing to a glass surface's hemispheric specular rim. */
 @Immutable
 data class GlassEdgeLight(
     val x: Float,
@@ -167,7 +192,7 @@ data class GlassEdgeLight(
     val intensity: Float = 1f,
 )
 
-/** Specular rim configuration matching Miuix HyperOS 4 glass edge strokes. */
+/** Specular rim configuration tuned for iPhone Liquid Glass edge refraction. */
 @Immutable
 data class GlassEdgeStrokeConfig(
     val width: Dp,
@@ -177,59 +202,83 @@ data class GlassEdgeStrokeConfig(
     val secondary: GlassEdgeLight,
 )
 
-/** Preset edge strokes tuned for floating glass capsules and selection pills. */
+/** Preset edge strokes for floating glass capsules, rounded cards, controls, and selection pills. */
 object GlassEdgeStrokes {
     val CapsuleDark = GlassEdgeStrokeConfig(
-        width = 0.85.dp,
-        bevel = 1.4.dp,
-        color = Color.White.copy(alpha = 0.11f),
-        primary = GlassEdgeLight(0.2f, 0.5f, 0f, Color.White.copy(alpha = 0.42f)),
-        secondary = GlassEdgeLight(0.7f, 0.85f, 0f, Color.White.copy(alpha = 0.28f)),
+        width = 0.95.dp,
+        bevel = 1.6.dp,
+        color = Color.White.copy(alpha = 0.18f),
+        primary = GlassEdgeLight(0.18f, 0.44f, 0f, Color.White.copy(alpha = 0.72f)),
+        secondary = GlassEdgeLight(0.76f, 0.88f, 0f, Color.White.copy(alpha = 0.44f)),
     )
 
     val CapsuleLight = GlassEdgeStrokeConfig(
-        width = 0.85.dp,
-        bevel = 1.4.dp,
-        color = Color.White.copy(alpha = 0.18f),
-        primary = GlassEdgeLight(0.2f, 0.5f, 0f, Color.White.copy(alpha = 0.60f)),
-        secondary = GlassEdgeLight(0.7f, 0.85f, 0f, Color.White.copy(alpha = 0.35f)),
+        width = 0.95.dp,
+        bevel = 1.6.dp,
+        color = Color.White.copy(alpha = 0.30f),
+        primary = GlassEdgeLight(0.18f, 0.44f, 0f, Color.White.copy(alpha = 0.85f)),
+        secondary = GlassEdgeLight(0.76f, 0.88f, 0f, Color.White.copy(alpha = 0.48f)),
     )
 
     val IndicatorDark = GlassEdgeStrokeConfig(
-        width = 0.75.dp,
-        bevel = 1.2.dp,
-        color = Color.White.copy(alpha = 0.08f),
-        primary = GlassEdgeLight(0.2f, 0.5f, 0f, Color.White.copy(alpha = 0.24f)),
-        secondary = GlassEdgeLight(0.7f, 0.85f, 0f, Color.White.copy(alpha = 0.16f)),
+        width = 0.80.dp,
+        bevel = 1.3.dp,
+        color = Color.White.copy(alpha = 0.14f),
+        primary = GlassEdgeLight(0.18f, 0.44f, 0f, Color.White.copy(alpha = 0.48f)),
+        secondary = GlassEdgeLight(0.76f, 0.88f, 0f, Color.White.copy(alpha = 0.26f)),
     )
 
     val IndicatorLight = GlassEdgeStrokeConfig(
-        width = 0.75.dp,
-        bevel = 1.2.dp,
-        color = Color.White.copy(alpha = 0.14f),
-        primary = GlassEdgeLight(0.2f, 0.5f, 0f, Color.White.copy(alpha = 0.48f)),
-        secondary = GlassEdgeLight(0.7f, 0.85f, 0f, Color.White.copy(alpha = 0.25f)),
+        width = 0.80.dp,
+        bevel = 1.3.dp,
+        color = Color.White.copy(alpha = 0.22f),
+        primary = GlassEdgeLight(0.18f, 0.44f, 0f, Color.White.copy(alpha = 0.72f)),
+        secondary = GlassEdgeLight(0.76f, 0.88f, 0f, Color.White.copy(alpha = 0.36f)),
+    )
+
+    val ControlDark = GlassEdgeStrokeConfig(
+        width = 0.90.dp,
+        bevel = 1.4.dp,
+        color = Color.White.copy(alpha = 0.17f),
+        primary = GlassEdgeLight(0.18f, 0.44f, 0f, Color.White.copy(alpha = 0.62f)),
+        secondary = GlassEdgeLight(0.76f, 0.88f, 0f, Color.White.copy(alpha = 0.36f)),
+    )
+
+    val ControlLight = GlassEdgeStrokeConfig(
+        width = 0.90.dp,
+        bevel = 1.4.dp,
+        color = Color.Black.copy(alpha = 0.08f),
+        primary = GlassEdgeLight(0.18f, 0.44f, 0f, Color.White.copy(alpha = 0.82f)),
+        secondary = GlassEdgeLight(0.76f, 0.88f, 0f, Color.White.copy(alpha = 0.44f)),
     )
 }
 
-/** Draws a directional specular glass rim on top of a capsule composable. */
+/** Draws a directional specular glass rim on top of a capsule or rounded-rect composable. */
 fun Modifier.glassEdgeRim(
     config: GlassEdgeStrokeConfig,
     alpha: Float = 1f,
     isDark: Boolean = true,
-): Modifier = this then GlassEdgeRimElement(config = config, alpha = alpha, isDark = isDark)
+    cornerRadius: Dp = Dp.Unspecified,
+): Modifier = this then GlassEdgeRimElement(
+    config = config,
+    alpha = alpha,
+    isDark = isDark,
+    cornerRadius = cornerRadius,
+)
 
 private class GlassEdgeRimElement(
     val config: GlassEdgeStrokeConfig,
     val alpha: Float,
     val isDark: Boolean,
+    val cornerRadius: Dp,
 ) : ModifierNodeElement<GlassEdgeRimNode>() {
-    override fun create(): GlassEdgeRimNode = GlassEdgeRimNode(config, alpha, isDark)
+    override fun create(): GlassEdgeRimNode = GlassEdgeRimNode(config, alpha, isDark, cornerRadius)
 
     override fun update(node: GlassEdgeRimNode) {
         node.config = config
         node.alpha = alpha
         node.isDark = isDark
+        node.cornerRadius = cornerRadius
         node.invalidateDraw()
     }
 
@@ -238,18 +287,23 @@ private class GlassEdgeRimElement(
         properties["config"] = config
         properties["alpha"] = alpha
         properties["isDark"] = isDark
+        properties["cornerRadius"] = cornerRadius
     }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is GlassEdgeRimElement) return false
-        return config == other.config && alpha == other.alpha && isDark == other.isDark
+        return config == other.config &&
+            alpha == other.alpha &&
+            isDark == other.isDark &&
+            cornerRadius == other.cornerRadius
     }
 
     override fun hashCode(): Int {
         var result = config.hashCode()
         result = 31 * result + alpha.hashCode()
         result = 31 * result + isDark.hashCode()
+        result = 31 * result + cornerRadius.hashCode()
         return result
     }
 }
@@ -258,6 +312,7 @@ private class GlassEdgeRimNode(
     var config: GlassEdgeStrokeConfig,
     var alpha: Float,
     var isDark: Boolean,
+    var cornerRadius: Dp,
 ) : Modifier.Node(),
     DrawModifierNode {
 
@@ -274,125 +329,171 @@ private class GlassEdgeRimNode(
 
     override fun ContentDrawScope.draw() {
         drawContent()
-        drawCapsuleEdgeRim(
+        drawGlassEdgeRim(
             config = config,
             alpha = alpha,
             isDark = isDark,
+            cornerRadius = cornerRadius,
             rimHolder = obtainRimHolder(),
         )
     }
 }
 
 /**
- * Renders a live blurred, Miuix `PuredThinGlass`-shaded backdrop clipped to a capsule
- * shape, then draws a directional specular rim on top of the composable's content.
+ * Renders a live blurred, iPhone Liquid Glass-shaded backdrop clipped to a capsule shape,
+ * then draws a directional specular rim on top of the composable's content.
  */
 fun Modifier.glassCapsuleBackdrop(
     backdrop: GlassBackdropState,
     isDark: Boolean,
     fallbackColor: Color,
-    blurRadius: Dp = 20.dp,
+    blurRadius: Dp = 22.dp,
     stroke: GlassEdgeStrokeConfig,
-): Modifier = this then GlassCapsuleBackdropElement(
+    glossAlpha: Float = 1f,
+): Modifier = glassSurfaceBackdrop(
     backdrop = backdrop,
     isDark = isDark,
     fallbackColor = fallbackColor,
+    cornerRadius = Dp.Unspecified,
     blurRadius = blurRadius,
     stroke = stroke,
+    glossAlpha = glossAlpha,
 )
 
-private class GlassCapsuleBackdropElement(
+/**
+ * Renders a live blurred, iPhone Liquid Glass-shaded backdrop clipped to a capsule
+ * ([cornerRadius] = [Dp.Unspecified]) or rounded rectangle, with curved interior sheen
+ * and a directional specular rim.
+ */
+fun Modifier.glassSurfaceBackdrop(
+    backdrop: GlassBackdropState,
+    isDark: Boolean,
+    fallbackColor: Color,
+    cornerRadius: Dp = Dp.Unspecified,
+    blurRadius: Dp = 22.dp,
+    stroke: GlassEdgeStrokeConfig,
+    glossAlpha: Float = 1f,
+): Modifier = this then GlassSurfaceBackdropElement(
+    backdrop = backdrop,
+    isDark = isDark,
+    fallbackColor = fallbackColor,
+    cornerRadius = cornerRadius,
+    blurRadius = blurRadius,
+    stroke = stroke,
+    glossAlpha = glossAlpha,
+)
+
+private class GlassSurfaceBackdropElement(
     val backdrop: GlassBackdropState,
     val isDark: Boolean,
     val fallbackColor: Color,
+    val cornerRadius: Dp,
     val blurRadius: Dp,
     val stroke: GlassEdgeStrokeConfig,
-) : ModifierNodeElement<GlassCapsuleBackdropNode>() {
-    override fun create(): GlassCapsuleBackdropNode = GlassCapsuleBackdropNode(
+    val glossAlpha: Float,
+) : ModifierNodeElement<GlassSurfaceBackdropNode>() {
+    override fun create(): GlassSurfaceBackdropNode = GlassSurfaceBackdropNode(
         backdrop = backdrop,
         isDark = isDark,
         fallbackColor = fallbackColor,
+        cornerRadius = cornerRadius,
         blurRadius = blurRadius,
         stroke = stroke,
+        glossAlpha = glossAlpha,
     )
 
-    override fun update(node: GlassCapsuleBackdropNode) {
+    override fun update(node: GlassSurfaceBackdropNode) {
         node.backdrop = backdrop
         node.isDark = isDark
         node.fallbackColor = fallbackColor
+        node.cornerRadius = cornerRadius
         node.blurRadius = blurRadius
         node.stroke = stroke
+        node.glossAlpha = glossAlpha
         node.invalidateDraw()
     }
 
     override fun InspectorInfo.inspectableProperties() {
-        name = "glassCapsuleBackdrop"
+        name = "glassSurfaceBackdrop"
         properties["backdrop"] = backdrop
         properties["isDark"] = isDark
         properties["fallbackColor"] = fallbackColor
+        properties["cornerRadius"] = cornerRadius
         properties["blurRadius"] = blurRadius
         properties["stroke"] = stroke
+        properties["glossAlpha"] = glossAlpha
     }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
-        if (other !is GlassCapsuleBackdropElement) return false
+        if (other !is GlassSurfaceBackdropElement) return false
         return backdrop === other.backdrop &&
             isDark == other.isDark &&
             fallbackColor == other.fallbackColor &&
+            cornerRadius == other.cornerRadius &&
             blurRadius == other.blurRadius &&
-            stroke == other.stroke
+            stroke == other.stroke &&
+            glossAlpha == other.glossAlpha
     }
 
     override fun hashCode(): Int {
         var result = backdrop.hashCode()
         result = 31 * result + isDark.hashCode()
         result = 31 * result + fallbackColor.hashCode()
+        result = 31 * result + cornerRadius.hashCode()
         result = 31 * result + blurRadius.hashCode()
         result = 31 * result + stroke.hashCode()
+        result = 31 * result + glossAlpha.hashCode()
         return result
     }
 }
 
-private class GlassCapsuleBackdropNode(
+private class GlassSurfaceBackdropNode(
     var backdrop: GlassBackdropState,
     var isDark: Boolean,
     var fallbackColor: Color,
+    var cornerRadius: Dp,
     var blurRadius: Dp,
     var stroke: GlassEdgeStrokeConfig,
+    var glossAlpha: Float,
 ) : Modifier.Node(),
     DrawModifierNode,
     GlobalPositionAwareModifierNode {
 
     private var blurLayer: GraphicsLayer? = null
     private var consumerCoordinates: LayoutCoordinates? = null
-    private var cachedCapsulePath: Path? = null
+    private var cachedShapePath: Path? = null
     private var cachedWidth: Float = -1f
     private var cachedHeight: Float = -1f
+    private var cachedCornerRadiusPx: Float = -1f
     private var cachedRenderEffect: RenderEffect? = null
     private var cachedBlurRadiusPx: Float = -1f
     private var cachedIsDark: Boolean? = null
     private var cachedDensity: Float = -1f
     private var rimShaderHolder: Any? = null
 
-    private fun obtainCapsulePath(width: Float, height: Float): Path {
-        val existing = cachedCapsulePath
-        if (existing != null && cachedWidth == width && cachedHeight == height) {
+    private fun obtainShapePath(width: Float, height: Float, radiusPx: Float): Path {
+        val existing = cachedShapePath
+        if (existing != null &&
+            cachedWidth == width &&
+            cachedHeight == height &&
+            cachedCornerRadiusPx == radiusPx
+        ) {
             return existing
         }
-        val radius = min(width, height) * 0.5f
         val path = (existing ?: Path()).apply {
             reset()
             addRoundRect(
                 RoundRect(
                     rect = Rect(0f, 0f, width, height),
-                    cornerRadius = CornerRadius(radius, radius),
+                    cornerRadius = CornerRadius(radiusPx, radiusPx),
                 ),
             )
         }
-        cachedCapsulePath = path
+        cachedShapePath = path
         cachedWidth = width
         cachedHeight = height
+        cachedCornerRadiusPx = radiusPx
         return path
     }
 
@@ -424,7 +525,7 @@ private class GlassCapsuleBackdropNode(
         blurLayer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
         blurLayer = null
         consumerCoordinates = null
-        cachedCapsulePath = null
+        cachedShapePath = null
         cachedRenderEffect = null
         rimShaderHolder = null
     }
@@ -437,7 +538,14 @@ private class GlassCapsuleBackdropNode(
             return
         }
 
-        val capsulePath = obtainCapsulePath(w, h)
+        val maxRadius = min(w, h) * 0.5f
+        val radiusPx = if (cornerRadius.isSpecified) {
+            cornerRadius.toPx().coerceIn(0f, maxRadius)
+        } else {
+            maxRadius
+        }
+        val shapePath = obtainShapePath(w, h, radiusPx)
+        val clampedGloss = glossAlpha.coerceIn(0f, 1.5f)
         val srcCoords = backdrop.sourceCoordinates?.takeIf { it.isAttached }
         val dstCoords = consumerCoordinates?.takeIf { it.isAttached }
         val canSample = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -451,8 +559,8 @@ private class GlassCapsuleBackdropNode(
             } catch (_: Exception) {
                 dstCoords.positionInWindow() - srcCoords.positionInWindow()
             }
-            val radiusPx = blurRadius.toPx().coerceAtLeast(1f)
-            val padPx = ceil(radiusPx * 1.5f).toInt().coerceIn(0, 192)
+            val blurPx = blurRadius.toPx().coerceAtLeast(1f)
+            val padPx = ceil(blurPx * 1.5f).toInt().coerceIn(0, 192)
             val layerW = (ceil(w).toInt() + padPx * 2).coerceIn(1, MAX_GLASS_LAYER_PX)
             val layerH = (ceil(h).toInt() + padPx * 2).coerceIn(1, MAX_GLASS_LAYER_PX)
             val layer = blurLayer ?: requireGraphicsContext().createGraphicsLayer().also { blurLayer = it }
@@ -468,110 +576,243 @@ private class GlassCapsuleBackdropNode(
                     drawLayer(backdrop.graphicsLayer)
                 }
             }
-            layer.renderEffect = obtainRenderEffect(radiusPx, isDark, density)
+            layer.renderEffect = obtainRenderEffect(blurPx, isDark, density)
 
-            clipPath(capsulePath) {
+            clipPath(shapePath) {
                 translate(-padPx.toFloat(), -padPx.toFloat()) {
                     drawLayer(layer)
                 }
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                    // API 31–32 has Gaussian blur without AGSL color blend shaders.
+                    // API 31–32 has Gaussian blur without AGSL vibrancy shaders.
                     drawRect(
                         color = if (isDark) {
-                            Color(0xFF1A1A1E).copy(alpha = 0.56f)
+                            Color(0xFF101217).copy(alpha = 0.44f)
                         } else {
-                            Color(0xFFF6F6F9).copy(alpha = 0.66f)
+                            Color(0xFFF7F8FB).copy(alpha = 0.62f)
                         },
                     )
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = if (isDark) {
-                                listOf(
-                                    Color.White.copy(alpha = 0.08f),
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.04f),
-                                )
-                            } else {
-                                listOf(
-                                    Color.White.copy(alpha = 0.35f),
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.18f),
-                                )
-                            },
-                        ),
-                    )
+                }
+                if (clampedGloss > 0f) {
+                    drawGlassInteriorGloss(isDark = isDark, glossAlpha = clampedGloss)
                 }
             }
         } else {
-            clipPath(capsulePath) {
-                drawRect(color = fallbackColor.copy(alpha = if (isDark) 0.88f else 0.93f))
+            clipPath(shapePath) {
                 drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = if (isDark) {
-                            listOf(
-                                Color.White.copy(alpha = 0.09f),
-                                Color.White.copy(alpha = 0.01f),
-                                Color.White.copy(alpha = 0.05f),
-                            )
-                        } else {
-                            listOf(
-                                Color.White.copy(alpha = 0.50f),
-                                Color.White.copy(alpha = 0.10f),
-                                Color.White.copy(alpha = 0.28f),
-                            )
-                        },
-                    ),
+                    color = if (isDark) {
+                        Color(0xFF15171D).copy(alpha = 0.82f)
+                    } else {
+                        fallbackColor.copy(alpha = 0.90f)
+                    },
                 )
+                if (clampedGloss > 0f) {
+                    drawGlassInteriorGloss(isDark = isDark, glossAlpha = clampedGloss)
+                }
             }
         }
 
         drawContent()
 
-        drawCapsuleEdgeRim(
+        drawGlassEdgeRim(
             config = stroke,
             alpha = 1f,
             isDark = isDark,
+            cornerRadius = cornerRadius,
             rimHolder = obtainRimHolder(),
         )
     }
 }
 
-private fun DrawScope.drawCapsuleEdgeRim(
+private fun DrawScope.drawGlassInteriorGloss(isDark: Boolean, glossAlpha: Float) {
+    drawRect(
+        brush = if (isDark) {
+            Brush.verticalGradient(
+                0.0f to Color.White.copy(alpha = 0.14f * glossAlpha),
+                0.16f to Color.White.copy(alpha = 0.045f * glossAlpha),
+                0.46f to Color.Transparent,
+                0.86f to Color.Transparent,
+                1.0f to Color.White.copy(alpha = 0.055f * glossAlpha),
+            )
+        } else {
+            Brush.verticalGradient(
+                0.0f to Color.White.copy(alpha = 0.52f * glossAlpha),
+                0.22f to Color.White.copy(alpha = 0.15f * glossAlpha),
+                0.55f to Color.Transparent,
+                1.0f to Color.White.copy(alpha = 0.24f * glossAlpha),
+            )
+        },
+    )
+}
+
+private fun DrawScope.drawGlassEdgeRim(
     config: GlassEdgeStrokeConfig,
     alpha: Float,
     isDark: Boolean,
+    cornerRadius: Dp,
     rimHolder: Any?,
 ) {
     val clampedAlpha = alpha.coerceIn(0f, 1f)
     if (clampedAlpha <= 0f || size.width <= 0f || size.height <= 0f) return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && rimHolder is GlassRimShaderHolder) {
-        if (rimHolder.draw(this, config, clampedAlpha)) return
+        if (rimHolder.draw(this, config, clampedAlpha, cornerRadius)) return
     }
     val strokeWidthPx = config.width.toPx()
     val inset = strokeWidthPx * 0.5f
-    val cornerRadius = (size.height - strokeWidthPx).coerceAtLeast(0f) * 0.5f
+    val maxCorner = (min(size.width, size.height) - strokeWidthPx).coerceAtLeast(0f) * 0.5f
+    val resolvedRadius = if (cornerRadius.isSpecified) {
+        (cornerRadius.toPx() - inset).coerceIn(0f, maxCorner)
+    } else {
+        maxCorner
+    }
     val strokeColors = if (isDark) {
         listOf(
-            Color.White.copy(alpha = 0.32f * clampedAlpha),
-            Color.White.copy(alpha = 0.09f * clampedAlpha),
-            Color.White.copy(alpha = 0.22f * clampedAlpha),
+            Color.White.copy(alpha = 0.50f * clampedAlpha),
+            Color.White.copy(alpha = 0.12f * clampedAlpha),
+            Color.White.copy(alpha = 0.30f * clampedAlpha),
         )
     } else {
         listOf(
-            Color.White.copy(alpha = 0.85f * clampedAlpha),
-            Color.White.copy(alpha = 0.12f * clampedAlpha),
-            Color.White.copy(alpha = 0.50f * clampedAlpha),
+            Color.White.copy(alpha = 0.88f * clampedAlpha),
+            Color.White.copy(alpha = 0.18f * clampedAlpha),
+            Color.White.copy(alpha = 0.52f * clampedAlpha),
         )
     }
     drawRoundRect(
-        brush = Brush.verticalGradient(strokeColors),
+        brush = Brush.linearGradient(
+            colors = strokeColors,
+            start = Offset.Zero,
+            end = Offset(size.width, size.height),
+        ),
         topLeft = Offset(inset, inset),
         size = Size(
             (size.width - strokeWidthPx).coerceAtLeast(0f),
             (size.height - strokeWidthPx).coerceAtLeast(0f),
         ),
-        cornerRadius = CornerRadius(cornerRadius, cornerRadius),
+        cornerRadius = CornerRadius(resolvedRadius, resolvedRadius),
         style = Stroke(width = strokeWidthPx),
+    )
+}
+
+/**
+ * Non-interactive 5-stop eased vertical scrim so scrolling content melts cleanly
+ * behind the transparent status bar and floating glass header controls.
+ */
+@Composable
+fun GlassTopScrim(
+    modifier: Modifier = Modifier,
+    backgroundColor: Color = MaterialTheme.colorScheme.background,
+) {
+    Box(
+        modifier = modifier.background(
+            Brush.verticalGradient(
+                0.0f to backgroundColor.copy(alpha = 0.86f),
+                0.36f to backgroundColor.copy(alpha = 0.66f),
+                0.68f to backgroundColor.copy(alpha = 0.30f),
+                0.88f to backgroundColor.copy(alpha = 0.08f),
+                1.0f to Color.Transparent,
+            ),
+        ),
+    )
+}
+
+/** Circular Liquid Glass icon button with live backdrop blur and tactile press scale. */
+@Composable
+fun GlassCircleButton(
+    backdrop: GlassBackdropState,
+    onClick: () -> Unit,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    content: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+        label = "glassCircleScale",
+    )
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = 8.dp,
+                shape = CircleShape,
+                ambientColor = Color.Black.copy(alpha = if (isDark) 0.24f else 0.08f),
+                spotColor = Color.Black.copy(alpha = if (isDark) 0.36f else 0.14f),
+            )
+            .clip(CircleShape)
+            .glassCapsuleBackdrop(
+                backdrop = backdrop,
+                isDark = isDark,
+                fallbackColor = colors.surfaceContainer,
+                blurRadius = 20.dp,
+                stroke = if (isDark) GlassEdgeStrokes.ControlDark else GlassEdgeStrokes.ControlLight,
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics {
+                if (contentDescription != null) this.contentDescription = contentDescription
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (pressed) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        if (isDark) Color.White.copy(alpha = 0.12f)
+                        else Color.Black.copy(alpha = 0.07f),
+                    ),
+            )
+        }
+        content()
+    }
+}
+
+/** Unified capsule Liquid Glass toolbar pill for grouped monochrome top-bar actions. */
+@Composable
+fun GlassActionGroupPill(
+    backdrop: GlassBackdropState,
+    modifier: Modifier = Modifier,
+    height: Dp = 40.dp,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+
+    Row(
+        modifier = modifier
+            .height(height)
+            .shadow(
+                elevation = 8.dp,
+                shape = CircleShape,
+                ambientColor = Color.Black.copy(alpha = if (isDark) 0.24f else 0.08f),
+                spotColor = Color.Black.copy(alpha = if (isDark) 0.36f else 0.14f),
+            )
+            .clip(CircleShape)
+            .glassCapsuleBackdrop(
+                backdrop = backdrop,
+                isDark = isDark,
+                fallbackColor = colors.surfaceContainer,
+                blurRadius = 20.dp,
+                stroke = if (isDark) GlassEdgeStrokes.ControlDark else GlassEdgeStrokes.ControlLight,
+            )
+            .padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
     )
 }
 
@@ -586,7 +827,7 @@ private object GlassEffectFactory {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val blendEffect = GlassColorBlendBuilder.build(isDark)
             if (blendEffect != null) {
-                // Inner effect (blur) runs first; outer effect (color blend) shades the blurred pixels.
+                // Inner effect (blur) runs first; outer effect (vibrancy tint) shades blurred pixels.
                 return AndroidRenderEffect.createChainEffect(blendEffect, blurEffect).asComposeRenderEffect()
             }
         }
@@ -599,25 +840,16 @@ private object GlassColorBlendBuilder {
     fun build(isDark: Boolean): AndroidRenderEffect? {
         val shader = runCatching { RuntimeShader(GLASS_COLOR_BLEND_AGSL) }.getOrNull() ?: return null
         if (isDark) {
-            // Miuix PuredThinGlassDark: PlusDarker + Luminosity + Overlay
-            shader.setColorLayer("in_blend0", Color(0x1A000000))
-            shader.setColorLayer("in_blend1", Color(0x66565656))
-            shader.setColorLayer("in_blend2", Color(0x993F3F3F))
-            shader.setFloatUniform("in_blendMode", 1f, 6f, 5f, 3f)
+            // Deep cool sapphire-obsidian crystal preserving colorful media beneath.
+            shader.setFloatUniform("in_tint", 0.062f, 0.066f, 0.080f, 1f)
+            shader.setFloatUniform("in_params", 1.26f, 0.72f, 0.30f, 0.005f)
         } else {
-            // Miuix PuredThinGlassLight: PlusDarker + SoftLight + HardLight
-            shader.setColorLayer("in_blend0", Color(0x05000000))
-            shader.setColorLayer("in_blend1", Color(0x99FFFFFF))
-            shader.setColorLayer("in_blend2", Color(0x66FFFFFF))
-            shader.setFloatUniform("in_blendMode", 1f, 3f, 4f, 3f)
+            shader.setFloatUniform("in_tint", 0.965f, 0.972f, 0.990f, 1f)
+            shader.setFloatUniform("in_params", 1.18f, 1.0f, 0.56f, 0.004f)
         }
         return runCatching {
             AndroidRenderEffect.createRuntimeShaderEffect(shader, "child")
         }.getOrNull()
-    }
-
-    private fun RuntimeShader.setColorLayer(name: String, color: Color) {
-        setFloatUniform(name, color.red, color.green, color.blue, color.alpha)
     }
 }
 
@@ -626,19 +858,29 @@ private class GlassRimShaderHolder {
     private val shader: RuntimeShader? = runCatching { RuntimeShader(GLASS_EDGE_RIM_AGSL) }.getOrNull()
     private val brush: ShaderBrush? = shader?.let { ShaderBrush(it) }
 
-    fun draw(scope: DrawScope, config: GlassEdgeStrokeConfig, alpha: Float): Boolean {
+    fun draw(
+        scope: DrawScope,
+        config: GlassEdgeStrokeConfig,
+        alpha: Float,
+        cornerRadius: Dp,
+    ): Boolean {
         val rt = shader ?: return false
         val sb = brush ?: return false
         val widthPx = scope.size.width
         val heightPx = scope.size.height
-        val radius = min(widthPx, heightPx) * 0.5f
+        val maxRadius = min(widthPx, heightPx) * 0.5f
+        val radius = if (cornerRadius.isSpecified) {
+            with(scope) { cornerRadius.toPx() }.coerceIn(0f, maxRadius)
+        } else {
+            maxRadius
+        }
         val bandPx = with(scope) { config.width.toPx() }
         val bevelPx = with(scope) { config.bevel.toPx() }
 
         rt.setFloatUniform("in_size", widthPx, heightPx)
         rt.setFloatUniform("in_radius", radius)
         rt.setFloatUniform("in_halfViewFloor", floor(widthPx * 0.5f), floor(heightPx * 0.5f))
-        rt.setFloatUniform("in_strokeBand", (bandPx + 0.5f).coerceAtMost(radius), bevelPx + 0.5f)
+        rt.setFloatUniform("in_strokeBand", (bandPx + 0.5f).coerceAtMost(radius.coerceAtLeast(0.5f)), bevelPx + 0.5f)
         rt.setFloatUniform(
             "in_strokeColor",
             config.color.red,
@@ -681,61 +923,10 @@ private const val LIGHT_REF_Y = 0.7f
 private const val GLASS_COLOR_BLEND_AGSL = """
 uniform shader child;
 
-uniform float4 in_blend0;
-uniform float4 in_blend1;
-uniform float4 in_blend2;
-uniform float4 in_blendMode;
+uniform float4 in_tint;
+uniform float4 in_params;
 
-const float3 kLumWeights = float3(0.3, 0.59, 0.11);
-
-float lumOf(float3 c) {
-    return dot(c, kLumWeights);
-}
-
-float3 clipColor(float3 c) {
-    float l = lumOf(c);
-    float n = min(min(c.r, c.g), c.b);
-    float x = max(max(c.r, c.g), c.b);
-    if (n < 0.0) c = l + (c - l) * l / max(l - n, 0.0001);
-    if (x > 1.0) c = l + (c - l) * (1.0 - l) / max(x - l, 0.0001);
-    return c;
-}
-
-float3 setLum(float3 c, float l) {
-    return clipColor(c + (l - lumOf(c)));
-}
-
-float softLightChannel(float d, float s) {
-    float dd = (d <= 0.25) ? ((16.0 * d - 12.0) * d + 4.0) * d : sqrt(d);
-    return (s <= 0.5)
-        ? d - (1.0 - 2.0 * s) * d * (1.0 - d)
-        : d + (2.0 * s - 1.0) * (dd - d);
-}
-
-float3 blendLayer(float3 d, float4 layer, float mode) {
-    float3 s = layer.rgb;
-    float a = layer.a;
-    int m = int(mode + 0.5);
-    float3 b;
-    if (m == 1) {
-        return clamp(d - a * (1.0 - s), 0.0, 1.0);
-    } else if (m == 3) {
-        b = float3(
-            softLightChannel(d.r, s.r),
-            softLightChannel(d.g, s.g),
-            softLightChannel(d.b, s.b)
-        );
-    } else if (m == 4) {
-        b = mix(1.0 - 2.0 * (1.0 - s) * (1.0 - d), 2.0 * s * d, step(s, float3(0.5)));
-    } else if (m == 5) {
-        b = mix(1.0 - 2.0 * (1.0 - d) * (1.0 - s), 2.0 * d * s, step(d, float3(0.5)));
-    } else if (m == 6) {
-        b = setLum(d, lumOf(s));
-    } else {
-        b = s;
-    }
-    return clamp(mix(d, b, a), 0.0, 1.0);
-}
+const float3 kLumWeights = float3(0.2126, 0.7152, 0.0722);
 
 float ditherHash(float2 p) {
     return fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453);
@@ -746,10 +937,10 @@ half4 main(float2 coord) {
     float a = float(src.a);
     if (a <= 0.0) return src;
     float3 d = float3(src.rgb) / a;
-    d = blendLayer(d, in_blend0, in_blendMode.x);
-    if (in_blendMode.w > 1.5) d = blendLayer(d, in_blend1, in_blendMode.y);
-    if (in_blendMode.w > 2.5) d = blendLayer(d, in_blend2, in_blendMode.z);
-    d = clamp(d + (ditherHash(coord) - 0.5) * 0.008, 0.0, 1.0);
+    float lum = dot(d, kLumWeights);
+    d = clamp(mix(float3(lum), d, in_params.x) * in_params.y, 0.0, 1.0);
+    d = mix(d, in_tint.rgb, in_params.z);
+    d = clamp(d + (ditherHash(coord) - 0.5) * in_params.w, 0.0, 1.0);
     return half4(half3(d * a), src.a);
 }
 """

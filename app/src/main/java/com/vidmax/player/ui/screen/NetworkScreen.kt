@@ -38,21 +38,29 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vidmax.player.R
 import com.vidmax.player.data.model.ConnectionStatus
 import com.vidmax.player.data.model.NetworkConnection
 import com.vidmax.player.data.model.NetworkFile
 import com.vidmax.player.ui.components.AddConnectionDialog
+import com.vidmax.player.ui.components.GlassCircleButton
+import com.vidmax.player.ui.components.GlassTopScrim
 import com.vidmax.player.ui.components.RecentStreamLinkRow
 import com.vidmax.player.ui.components.StreamLinkSection
+import com.vidmax.player.ui.components.glassBackdropSource
+import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.viewmodel.LibraryViewModel
 import com.vidmax.player.viewmodel.NetworkViewModel
 import kotlinx.coroutines.launch
@@ -182,30 +190,24 @@ private fun ConnectionsList(
     onDisconnect: (NetworkConnection) -> Unit,
     onOpen: (NetworkConnection) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.net_title),
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
-            FilledTonalIconButton(onClick = onAdd) {
-                Icon(
-                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_plus),
-                    contentDescription = "Add Connection",
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+    val density = LocalDensity.current
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val netBackdrop = rememberGlassBackdrop(backgroundColor = colors.background)
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val topContentInset = if (headerHeightPx > 0) {
+        with(density) { headerHeightPx.toDp() }
+    } else {
+        statusBarTop + 58.dp
+    }
 
+    Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .glassBackdropSource(netBackdrop),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topContentInset + 6.dp, bottom = 130.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
@@ -284,6 +286,49 @@ private fun ConnectionsList(
                         onConnect = { onConnect(connection) },
                         onDisconnect = { onDisconnect(connection) },
                         onOpen = { onOpen(connection) },
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .zIndex(2f),
+        ) {
+            GlassTopScrim(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(bottom = 0.dp),
+                backgroundColor = colors.background,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .onSizeChanged { headerHeightPx = it.height }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.net_title),
+                    color = colors.onBackground,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp,
+                    modifier = Modifier.weight(1f),
+                )
+                GlassCircleButton(
+                    backdrop = netBackdrop,
+                    onClick = onAdd,
+                    contentDescription = "Add Connection",
+                ) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_plus),
+                        contentDescription = null,
+                        tint = if (isDark) Color.White.copy(alpha = 0.92f) else colors.onSurface,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -505,7 +550,10 @@ private fun NetworkBrowser(
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
