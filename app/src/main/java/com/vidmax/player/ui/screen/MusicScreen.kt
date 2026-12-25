@@ -766,8 +766,8 @@ fun MusicScreen(
       Column(
           modifier = Modifier
               .fillMaxWidth()
+              .onSizeChanged { if (isTabBarVisible || inSelectionMode) headerHeightPx = it.height }
               .statusBarsPadding()
-              .onSizeChanged { headerHeightPx = it.height }
               .padding(horizontal = 16.dp)) {
         if (inSelectionMode) {
           Row(
