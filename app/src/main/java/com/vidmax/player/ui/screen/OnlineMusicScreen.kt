@@ -81,15 +81,15 @@ import com.vidmax.player.data.model.ArtistItem
 import com.vidmax.player.data.model.SongItem
 import com.vidmax.player.ui.components.ArtworkImage
 import com.vidmax.player.ui.components.CategorySkeletonRow
+import com.styropyr0.prismal.PrismalGlassSurface
+import com.styropyr0.prismal.shapes.PrismalRoundedRectangle
 import com.vidmax.player.ui.components.GlassActionGroupPill
 import com.vidmax.player.ui.components.GlassBackdropState
 import com.vidmax.player.ui.components.GlassCircleButton
-import com.vidmax.player.ui.components.GlassEdgeStrokes
 import com.vidmax.player.ui.components.GlassTopScrim
 import com.vidmax.player.ui.components.MeldChipsRow
 import com.vidmax.player.ui.components.MeldSpeedDialSection
 import com.vidmax.player.ui.components.glassBackdropSource
-import com.vidmax.player.ui.components.glassSurfaceBackdrop
 import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.ui.components.shimmer
 import com.vidmax.player.viewmodel.LibraryViewModel
@@ -342,7 +342,8 @@ fun OnlineMusicScreen(
         ) {
             GlassTopScrim(
                 modifier = Modifier.matchParentSize(),
-                backgroundColor = colors.background
+                backgroundColor = colors.background,
+                backdrop = onlineBackdrop
             )
             AnimatedVisibility(
                 visible = isTopBarVisible || isSearchActive || isSearchOpen,
@@ -2183,45 +2184,10 @@ fun OnlineMiniPlayer(
 ) {
     val colors = MaterialTheme.colorScheme
     val isDark = colors.background.luminance() < 0.5f
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val miniShape = RoundedCornerShape(22.dp)
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 8.dp)
-            .shadow(
-                elevation = 14.dp,
-                shape = miniShape,
-                ambientColor = Color.Black.copy(alpha = if (isDark) 0.28f else 0.10f),
-                spotColor = Color.Black.copy(alpha = if (isDark) 0.44f else 0.20f)
-            )
-            .clip(miniShape)
-            .then(
-                if (backdrop != null) {
-                    Modifier.glassSurfaceBackdrop(
-                        backdrop = backdrop,
-                        isDark = isDark,
-                        fallbackColor = colors.surfaceContainer,
-                        cornerRadius = 22.dp,
-                        blurRadius = 22.dp,
-                        stroke = if (isDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight
-                    )
-                } else {
-                    Modifier
-                        .background(
-                            if (isDark) Color(0xFF16181F).copy(alpha = 0.88f)
-                            else colors.surfaceContainerHighest.copy(alpha = 0.94f)
-                        )
-                        .border(
-                            width = 0.8.dp,
-                            color = if (isDark) Color.White.copy(alpha = 0.16f)
-                            else colors.outlineVariant.copy(alpha = 0.35f),
-                            shape = miniShape
-                        )
-                }
-            )
-            .clickable { onClick() }
-    ) {
+    val miniContent: @Composable BoxScope.() -> Unit = {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -2349,5 +2315,52 @@ fun OnlineMiniPlayer(
                     )
             )
         }
+    }
+
+    if (backdrop != null) {
+        PrismalGlassSurface(
+            backdrop = backdrop.prismalLayer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            shape = { PrismalRoundedRectangle(22.dp) },
+            onClick = onClick,
+            blurRadius = 14.dp,
+            refractionHeightPx = with(density) { 14.dp.toPx() },
+            refractionAmountPx = with(density) { 26.dp.toPx() },
+            chromaticAberration = 0.18f,
+            saturation = 1.45f,
+            surfaceColor = if (isDark) {
+                Color(0xFF161820).copy(alpha = 0.48f)
+            } else {
+                Color.White.copy(alpha = 0.54f)
+            },
+            content = miniContent
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp)
+                .shadow(
+                    elevation = 14.dp,
+                    shape = miniShape,
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.28f else 0.10f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.44f else 0.20f)
+                )
+                .clip(miniShape)
+                .background(
+                    if (isDark) Color(0xFF16181F).copy(alpha = 0.88f)
+                    else colors.surfaceContainerHighest.copy(alpha = 0.94f)
+                )
+                .border(
+                    width = 0.8.dp,
+                    color = if (isDark) Color.White.copy(alpha = 0.16f)
+                    else colors.outlineVariant.copy(alpha = 0.35f),
+                    shape = miniShape
+                )
+                .clickable { onClick() },
+            content = miniContent
+        )
     }
 }

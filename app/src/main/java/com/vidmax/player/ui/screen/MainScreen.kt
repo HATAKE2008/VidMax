@@ -56,13 +56,15 @@ import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.vidmax.player.R
 import com.vidmax.player.data.model.VideoItem
+import com.styropyr0.prismal.PrismalGlass
+import com.styropyr0.prismal.PrismalGlassSurface
+import com.styropyr0.prismal.components.LocalPrismalBottomTabHighlightedIndex
+import com.styropyr0.prismal.components.PrismalGlassBottomTab
+import com.styropyr0.prismal.components.PrismalGlassBottomTabs
+import com.styropyr0.prismal.shapes.PrismalRoundedRectangle
 import com.vidmax.player.ui.components.GlassBackdropState
-import com.vidmax.player.ui.components.GlassEdgeStrokes
 import com.vidmax.player.ui.components.UpdateResultDialog
 import com.vidmax.player.ui.components.glassBackdropSource
-import com.vidmax.player.ui.components.glassCapsuleBackdrop
-import com.vidmax.player.ui.components.glassEdgeRim
-import com.vidmax.player.ui.components.glassSurfaceBackdrop
 import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.utils.UpdateChecker
 import com.vidmax.player.viewmodel.LibraryViewModel
@@ -320,36 +322,33 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
 
         Column(modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
 
-            // MINI PLAYER BAR (Local Music — Liquid Glass)
+            // MINI PLAYER BAR (Local Music — Prismal Liquid Glass)
             val miniColors = MaterialTheme.colorScheme
             val miniIsDark = miniColors.background.luminance() < 0.5f
-            val miniShape = RoundedCornerShape(22.dp)
+            val miniDensity = LocalDensity.current
             AnimatedVisibility(
                 visible = showMusicRecentBar && !isScrollingDown.value,
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(180)),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(150))
             ) {
-                Box(
+                PrismalGlassSurface(
+                    backdrop = backdropState.prismalLayer,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .padding(bottom = 8.dp)
-                        .shadow(
-                            elevation = 14.dp,
-                            shape = miniShape,
-                            ambientColor = Color.Black.copy(alpha = if (miniIsDark) 0.28f else 0.10f),
-                            spotColor = Color.Black.copy(alpha = if (miniIsDark) 0.44f else 0.20f)
-                        )
-                        .clip(miniShape)
-                        .glassSurfaceBackdrop(
-                            backdrop = backdropState,
-                            isDark = miniIsDark,
-                            fallbackColor = miniColors.surfaceContainer,
-                            cornerRadius = 22.dp,
-                            blurRadius = 22.dp,
-                            stroke = if (miniIsDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight
-                        )
-                        .clickable { isMusicPlayerOpen = true }
+                        .padding(bottom = 8.dp),
+                    shape = { PrismalRoundedRectangle(22.dp) },
+                    onClick = { isMusicPlayerOpen = true },
+                    blurRadius = 14.dp,
+                    refractionHeightPx = with(miniDensity) { 14.dp.toPx() },
+                    refractionAmountPx = with(miniDensity) { 26.dp.toPx() },
+                    chromaticAberration = 0.18f,
+                    saturation = 1.45f,
+                    surfaceColor = if (miniIsDark) {
+                        Color(0xFF161820).copy(alpha = 0.48f)
+                    } else {
+                        Color.White.copy(alpha = 0.54f)
+                    }
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -555,15 +554,12 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
 }
 
 /**
- * KernelSU / Miuix HyperOS 4-style floating glass navigation pill.
+ * PrismalAGSL Liquid Glass floating bottom navigation bar.
  *
- * - Real-time blurred backdrop shaded with Miuix `PuredThinGlass` (API 33+ AGSL,
- *   API 31–32 RenderEffect blur fallback, translucent glass fallback below API 31)
- * - Directional hemispheric specular rim light along capsule and indicator edges
- * - Neutral frosted glass indicator pill (no colored glow) with 3.5dp concentric inset
- * - Independent leading/trailing springs, press scale, edge rubber-banding, RTL
- *   coordinate mapping and haptic scrubbing feedback
- * - Crisp white 24dp icons and 11sp labels in dark mode
+ * - Real-time backdrop blur & edge lens refraction (API 33+ AGSL, API 31–32 RenderEffect,
+ *   API 24–30 frosted fallback)
+ * - Draggable 3D liquid-glass selection droplet with chromatic dispersion, press glow,
+ *   spring squash/stretch, edge rubber-banding, and haptic tick feedback
  */
 @Composable
 private fun UnifiedFloatingNavBar(
@@ -575,380 +571,43 @@ private fun UnifiedFloatingNavBar(
 ) {
     if (items.isEmpty()) return
 
-    val density = LocalDensity.current
-    val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val selectedIndex = items.indexOfFirst { it.label == selectedLabel }.coerceAtLeast(0)
-    val colors = MaterialTheme.colorScheme
-    val isDark = colors.background.luminance() < 0.5f
-    val pillShape = CircleShape
-    val indicatorShape = CircleShape
-
-    val contentStartPx = with(density) { 8.dp.toPx() }
-    val contentInsetPx = contentStartPx
-    val overhangPx = with(density) { 4.5.dp.toPx() } // 8 - 4.5 = 3.5dp concentric edge gap
-    val indicatorInsetVerticalPx = with(density) { 3.5.dp.toPx() }
-    val rubberBandPx = with(density) { 3.5.dp.toPx() }
-
-    var barWidthPx by remember { mutableFloatStateOf(0f) }
-    var pressedIndex by remember { mutableIntStateOf(-1) }
-    var dragging by remember { mutableStateOf(false) }
-
-    val leftAnim = remember { Animatable(0f) }
-    val rightAnim = remember { Animatable(0f) }
-    val panelOffsetAnim = remember { Animatable(0f) }
-
-    val panelOffset by remember(rubberBandPx) {
-        derivedStateOf {
-            if (barWidthPx <= 0f) {
-                0f
-            } else {
-                val fraction = (panelOffsetAnim.value / barWidthPx).coerceIn(-1f, 1f)
-                rubberBandPx * fraction.sign * EaseOut.transform(abs(fraction))
-            }
-        }
-    }
-
-    // Miuix GlassMotion springs: (damping, response) -> stiffness = (2*pi/response)^2
-    val leadingSpring = remember {
-        spring<Float>(dampingRatio = 0.70f, stiffness = 247f, visibilityThreshold = 0.0015f)
-    }
-    val trailingSpring = remember {
-        spring<Float>(dampingRatio = 0.75f, stiffness = 158f, visibilityThreshold = 0.0015f)
-    }
-    val dragFollowSpring = remember {
-        spring<Float>(dampingRatio = 1f, stiffness = 1754f, visibilityThreshold = 0.0015f)
-    }
-    val panelResetSpring = remember {
-        spring<Float>(dampingRatio = 1f, stiffness = 300f, visibilityThreshold = 0.5f)
-    }
-
-    fun slotWidthPx(): Float {
-        val usable = barWidthPx - contentStartPx - contentInsetPx
-        return if (usable <= 0f) 0f else usable / items.size
-    }
-
-    fun visualIndex(index: Int): Int = if (isLtr) index else items.lastIndex - index
-
-    fun targetLeftPx(index: Int): Float = contentStartPx - overhangPx + visualIndex(index) * slotWidthPx()
-
-    fun targetRightPx(index: Int): Float = contentStartPx + overhangPx + (visualIndex(index) + 1) * slotWidthPx()
-
-    fun clampBounds(left: Float, right: Float): Pair<Float, Float> {
-        val minEdge = (contentStartPx - overhangPx).coerceIn(0f, barWidthPx / 2f)
-        val maxEdge = (barWidthPx - (contentInsetPx - overhangPx)).coerceAtLeast(minEdge)
-        val l = left.coerceIn(minEdge, maxEdge)
-        val r = right.coerceIn(l, maxEdge)
-        return l to r
-    }
-
-    fun edgeSpring(leading: Boolean): SpringSpec<Float> =
-        if (leading) leadingSpring else trailingSpring
-
-    fun animateIndicatorTo(newLeft: Float, newRight: Float) {
-        if (leftAnim.targetValue == newLeft && rightAnim.targetValue == newRight) return
-        val leftSpec = edgeSpring(newLeft <= leftAnim.value)
-        val rightSpec = edgeSpring(newLeft > leftAnim.value)
-        scope.launch { leftAnim.animateTo(newLeft, leftSpec) }
-        scope.launch { rightAnim.animateTo(newRight, rightSpec) }
-    }
-
-    fun animateIndicatorWith(
-        newLeft: Float,
-        newRight: Float,
-        leftSpec: SpringSpec<Float>,
-        rightSpec: SpringSpec<Float>
-    ) {
-        if (leftAnim.targetValue == newLeft && rightAnim.targetValue == newRight) return
-        scope.launch { leftAnim.animateTo(newLeft, leftSpec) }
-        scope.launch { rightAnim.animateTo(newRight, rightSpec) }
-    }
-
-    // Settle the indicator on the committed selection whenever it changes or a drag ends.
-    LaunchedEffect(selectedIndex, items, barWidthPx, dragging, isLtr) {
-        if (dragging) return@LaunchedEffect
-        if (slotWidthPx() <= 0f) return@LaunchedEffect
-        val targetL = targetLeftPx(selectedIndex)
-        val targetR = targetRightPx(selectedIndex)
-        if (rightAnim.value <= leftAnim.value) {
-            leftAnim.snapTo(targetL)
-            rightAnim.snapTo(targetR)
-        } else {
-            animateIndicatorTo(targetL, targetR)
-        }
-    }
-
-    val pressProgress by animateFloatAsState(
-        targetValue = if (pressedIndex >= 0) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.9f,
-            stiffness = 600f,
-            visibilityThreshold = 0.001f
-        ),
-        label = "navPress"
-    )
-
     val latestSelectedIndex by rememberUpdatedState(selectedIndex)
     val latestOnSelect by rememberUpdatedState(onSelect)
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .widthIn(max = 440.dp)
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 10.dp)
-            .height(62.dp)
-            .graphicsLayer { translationX = panelOffset }
-            .onGloballyPositioned { coordinates ->
-                barWidthPx = coordinates.size.width.toFloat()
-            }
-            .shadow(
-                elevation = 14.dp,
-                shape = pillShape,
-                ambientColor = Color.Black.copy(alpha = if (isDark) 0.30f else 0.10f),
-                spotColor = Color.Black.copy(alpha = if (isDark) 0.48f else 0.22f)
-            )
-            .clip(pillShape)
-            .glassCapsuleBackdrop(
-                backdrop = backdropState,
-                isDark = isDark,
-                fallbackColor = colors.surfaceContainer,
-                blurRadius = 24.dp,
-                stroke = if (isDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight
-            )
-    ) {
-        // Neutral frosted glass indicator pill with concentric inset and specular rim
-        if (barWidthPx > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .layout { measurable, constraints ->
-                        val bounds = clampBounds(leftAnim.value, rightAnim.value)
-                        val width = (bounds.second - bounds.first).roundToInt()
-                        val height = (constraints.maxHeight - indicatorInsetVerticalPx * 2f)
-                            .roundToInt()
-                            .coerceAtLeast(1)
-                        if (width <= 1) {
-                            val placeable = measurable.measure(Constraints.fixed(0, 0))
-                            layout(constraints.maxWidth, constraints.maxHeight) {
-                                placeable.place(0, 0)
-                            }
-                        } else {
-                            val placeable = measurable.measure(Constraints.fixed(width, height))
-                            layout(constraints.maxWidth, constraints.maxHeight) {
-                                placeable.place(
-                                    bounds.first.roundToInt(),
-                                    ((constraints.maxHeight - height) / 2f).roundToInt()
-                                )
-                            }
-                        }
-                    }
-                    .graphicsLayer {
-                        val s = 1f - 0.08f * pressProgress
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .clip(indicatorShape)
-                    .drawBehind {
-                        // Neutral frosted pill fill matching iPhone Liquid Glass reference
-                        drawRect(
-                            color = if (isDark) {
-                                Color.White.copy(alpha = 0.16f + 0.10f * pressProgress)
-                            } else {
-                                Color.Black.copy(alpha = 0.07f + 0.07f * pressProgress)
-                            }
-                        )
-                        // Subtle vertical inner frosted highlight sheen
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = if (isDark) listOf(
-                                    Color.White.copy(alpha = 0.11f),
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.045f)
-                                ) else listOf(
-                                    Color.White.copy(alpha = 0.36f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                        // Soft luminous center glow while pressed/scrubbing
-                        if (pressProgress > 0.01f) {
-                            val glowRadius = size.width.coerceAtLeast(size.height) * 0.72f
-                            val glowAlpha = (if (isDark) 0.10f else 0.16f) * pressProgress
-                            drawRect(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = glowAlpha),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.5f, size.height * 0.5f),
-                                    radius = glowRadius
-                                )
-                            )
-                        }
-                    }
-                    .glassEdgeRim(
-                        config = if (isDark) GlassEdgeStrokes.IndicatorDark else GlassEdgeStrokes.IndicatorLight,
-                        alpha = 0.85f + 0.15f * pressProgress,
-                        isDark = isDark
-                    )
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .selectableGroup()
-                .pointerInput(items, barWidthPx, isLtr) {
-                    if (items.isEmpty()) return@pointerInput
-                    val touchSlop = viewConfiguration.touchSlop
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val slot = slotWidthPx()
-                        if (slot <= 0f) return@awaitEachGesture
-
-                        fun indexAt(x: Float): Int {
-                            val logicalX = if (isLtr) x else barWidthPx - x
-                            return ((logicalX - contentStartPx) / slot)
-                                .toInt()
-                                .coerceIn(0, items.lastIndex)
-                        }
-
-                        val startX = down.position.x.coerceIn(0f, barWidthPx)
-                        var currentIndex = indexAt(startX)
-                        var dragStarted = false
-                        var grabOffset = Float.NaN
-                        var released = false
-
-                        down.consume()
-                        pressedIndex = currentIndex
-                        animateIndicatorTo(
-                            targetLeftPx(currentIndex),
-                            targetRightPx(currentIndex)
-                        )
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    val releaseX = change.position.x.coerceIn(0f, barWidthPx)
-                                    val releaseIndex = indexAt(releaseX)
-                                    change.consume()
-                                    pressedIndex = -1
-                                    dragging = false
-                                    released = true
-                                    scope.launch { panelOffsetAnim.animateTo(0f, panelResetSpring) }
-                                    if (releaseIndex != latestSelectedIndex) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        latestOnSelect(items[releaseIndex].label)
-                                    } else {
-                                        animateIndicatorTo(
-                                            targetLeftPx(releaseIndex),
-                                            targetRightPx(releaseIndex)
-                                        )
-                                    }
-                                    break
-                                }
-                                val x = change.position.x
-                                val deltaX = x - change.previousPosition.x
-                                if (!dragStarted && abs(x - down.position.x) < touchSlop) {
-                                    // Within touch slop: preview the slot under the finger.
-                                    val hovered = indexAt(x.coerceIn(0f, barWidthPx))
-                                    if (hovered != currentIndex) {
-                                        currentIndex = hovered
-                                        pressedIndex = hovered
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        animateIndicatorTo(
-                                            targetLeftPx(hovered),
-                                            targetRightPx(hovered)
-                                        )
-                                    }
-                                    change.consume()
-                                    continue
-                                }
-                                if (!dragStarted) {
-                                    dragStarted = true
-                                    dragging = true
-                                    grabOffset = down.position.x - targetLeftPx(currentIndex)
-                                }
-                                val slotNow = slotWidthPx()
-                                val chipWidth = slotNow + overhangPx * 2f
-                                val minLeft = (contentStartPx - overhangPx).coerceAtLeast(0f)
-                                val maxLeft = (barWidthPx - (contentInsetPx - overhangPx) - chipWidth)
-                                    .coerceAtLeast(minLeft)
-                                val rawChipLeft = x - grabOffset
-                                val chipLeft = rawChipLeft.coerceIn(minLeft, maxLeft)
-                                val chipEnd = chipLeft + chipWidth
-
-                                // Rubber-band the floating capsule horizontally when pushing past edges
-                                if ((rawChipLeft < minLeft && deltaX < 0f) ||
-                                    (rawChipLeft > maxLeft && deltaX > 0f)
-                                ) {
-                                    scope.launch { panelOffsetAnim.snapTo(panelOffsetAnim.value + deltaX) }
-                                } else if (panelOffsetAnim.value != 0f) {
-                                    val nextOffset = panelOffsetAnim.value + deltaX
-                                    val settled = if (nextOffset.sign != panelOffsetAnim.value.sign) 0f else nextOffset
-                                    scope.launch { panelOffsetAnim.snapTo(settled) }
-                                }
-
-                                val nextIndex = indexAt(x.coerceIn(0f, barWidthPx))
-                                val changedItem = nextIndex != currentIndex
-                                val trail = if (changedItem) {
-                                    0f
-                                } else {
-                                    (abs(deltaX) * 4f).coerceAtMost(60f)
-                                }
-                                val targetL = if (deltaX > 0f && chipEnd < barWidthPx) {
-                                    chipLeft - trail
-                                } else {
-                                    chipLeft
-                                }
-                                val targetR = if (deltaX < 0f && chipLeft > 0f) {
-                                    chipEnd + trail
-                                } else {
-                                    chipEnd
-                                }
-                                val follow = !changedItem
-                                val movingRight = deltaX > 0f
-                                val leftSpec = if (follow) dragFollowSpring else edgeSpring(!movingRight)
-                                val rightSpec = if (follow) dragFollowSpring else edgeSpring(movingRight)
-                                animateIndicatorWith(targetL, targetR, leftSpec, rightSpec)
-                                if (changedItem) {
-                                    currentIndex = nextIndex
-                                    pressedIndex = nextIndex
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                change.consume()
-                            }
-                        } finally {
-                            if (!released) {
-                                pressedIndex = -1
-                                dragging = false
-                                scope.launch { panelOffsetAnim.animateTo(0f, panelResetSpring) }
-                                animateIndicatorTo(
-                                    targetLeftPx(latestSelectedIndex),
-                                    targetRightPx(latestSelectedIndex)
-                                )
-                            }
-                        }
-                    }
-                },
-            verticalAlignment = Alignment.CenterVertically
+    key(items) {
+        PrismalGlassBottomTabs(
+            selectedTabIndex = { latestSelectedIndex },
+            onTabSelected = { index ->
+                items.getOrNull(index)?.let { latestOnSelect(it.label) }
+            },
+            backdrop = backdropState.prismalLayer,
+            tabsCount = items.size,
+            modifier = modifier
+                .fillMaxWidth()
+                .widthIn(max = 440.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 10.dp),
+            tintDropletContent = false,
+            blurRadius = 12.dp,
+            refractionHeight = 16.dp,
+            refractionAmount = 28.dp,
+            dropletChromaticAberration = 0.45f,
+            dropletRefractionHeight = 14.dp,
+            dropletRefractionAmount = 16.dp,
+            pressGlow = if (isDark) 0.35f else 0.7f,
+            renderWithLowOverhead = !PrismalGlass.supportsRefraction
         ) {
+            val highlightedIndexProvider = LocalPrismalBottomTabHighlightedIndex.current
             items.forEachIndexed { index, item ->
-                val selected = index == selectedIndex
-                val isPressed = pressedIndex == index
-                val contentAlpha by animateFloatAsState(
-                    targetValue = if (isPressed) 0.65f else 1f,
-                    animationSpec = tween(150),
-                    label = "navTabAlpha"
-                )
+                val isHighlighted = highlightedIndexProvider() == index
                 val tint by animateColorAsState(
                     targetValue = if (isDark) {
-                        if (selected) Color.White else Color.White.copy(alpha = 0.88f)
+                        if (isHighlighted) Color.White else Color.White.copy(alpha = 0.80f)
                     } else {
-                        if (selected) colors.onSurface else colors.onSurface.copy(alpha = 0.76f)
+                        if (isHighlighted) colors.onSurface else colors.onSurface.copy(alpha = 0.70f)
                     },
                     animationSpec = tween(150),
                     label = "navTint"
@@ -970,44 +629,25 @@ private fun UnifiedFloatingNavBar(
                     else -> stringResource(R.string.main_tab_videos)
                 }
 
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Tab
-                            this.selected = selected
-                            onClick {
-                                onSelect(item.label)
-                                true
-                            }
-                        },
-                    contentAlignment = Alignment.Center
+                PrismalGlassBottomTab(
+                    onClick = { latestOnSelect(item.label) }
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .padding(horizontal = 5.dp, vertical = 6.dp)
-                            .graphicsLayer { alpha = contentAlpha },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(1.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = iconRes),
-                            contentDescription = null,
-                            tint = tint,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Text(
-                            text = label,
-                            color = tint,
-                            fontSize = 11.sp,
-                            lineHeight = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(23.dp)
+                    )
+                    Text(
+                        text = label,
+                        color = tint,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }

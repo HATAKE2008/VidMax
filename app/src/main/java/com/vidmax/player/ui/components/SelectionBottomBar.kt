@@ -92,13 +92,6 @@ fun SelectionBottomBar(
     val barModifier = Modifier
         .windowInsetsPadding(WindowInsets.systemBars)
         .padding(horizontal = 12.dp, vertical = 8.dp)
-        .shadow(
-            elevation = 14.dp,
-            shape = barShape,
-            ambientColor = Color.Black.copy(alpha = if (isDark) 0.28f else 0.10f),
-            spotColor = Color.Black.copy(alpha = if (isDark) 0.44f else 0.20f),
-        )
-        .clip(barShape)
         .then(
             if (backdrop != null) {
               Modifier.glassSurfaceBackdrop(
@@ -111,6 +104,13 @@ fun SelectionBottomBar(
               )
             } else {
               Modifier
+                  .shadow(
+                      elevation = 14.dp,
+                      shape = barShape,
+                      ambientColor = Color.Black.copy(alpha = if (isDark) 0.28f else 0.10f),
+                      spotColor = Color.Black.copy(alpha = if (isDark) 0.44f else 0.20f),
+                  )
+                  .clip(barShape)
                   .background(
                       if (isDark) Color(0xFF16181F).copy(alpha = 0.88f)
                       else colors.surfaceContainerHighest.copy(alpha = 0.94f),

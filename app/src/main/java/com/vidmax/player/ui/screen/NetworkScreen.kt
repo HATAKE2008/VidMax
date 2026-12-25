@@ -302,6 +302,7 @@ private fun ConnectionsList(
                     .matchParentSize()
                     .padding(bottom = 0.dp),
                 backgroundColor = colors.background,
+                backdrop = netBackdrop,
             )
             Row(
                 modifier = Modifier
