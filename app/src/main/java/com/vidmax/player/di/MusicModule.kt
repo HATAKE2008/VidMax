@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.vidmax.player.data.local.MusicDatabase
 import com.vidmax.player.data.local.SongHistoryDao
 import com.vidmax.player.data.repository.MusicRepository
+import com.vidmax.player.data.repository.YtMusicClient
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -36,7 +37,17 @@ object MusicModule {
 
     @Provides
     @Singleton
-    fun provideMusicRepository(dao: SongHistoryDao): MusicRepository {
-        return MusicRepository(dao)
+    fun provideYtMusicClient(): YtMusicClient {
+        return YtMusicClient()
+    }
+
+    @Provides
+    @Singleton
+    fun provideMusicRepository(
+        @ApplicationContext context: Context,
+        dao: SongHistoryDao,
+        ytMusicClient: YtMusicClient,
+    ): MusicRepository {
+        return MusicRepository(context, dao, ytMusicClient)
     }
 }

@@ -143,6 +143,50 @@
         <item quantity="one">%1$s • %2$d song</item>
         <item quantity="other">%1$s • %2$d songs</item>
     </plurals>
+    <string name="oms_listen_now_eyebrow">LISTEN NOW</string>
+    <string name="oms_section_jump_back_in">Jump Back In</string>
+    <string name="oms_section_top_picks">Top Picks for You</string>
+    <string name="oms_section_made_for_you">Made For You</string>
+    <string name="oms_section_on_repeat">On Repeat</string>
+    <string name="oms_section_because_you_played">Because you played %1$s</string>
+    <string name="oms_section_charts">Top Charts</string>
+    <string name="oms_section_apple_charts">Global &amp; Regional Top 25</string>
+    <string name="oms_section_trending">Trending Songs</string>
+    <string name="oms_section_new_releases">New Releases</string>
+    <string name="oms_action_shuffle">Shuffle</string>
+    <string name="oms_action_radio">Radio</string>
+    <string name="oms_action_play_next">Play Next</string>
+    <string name="oms_action_add_to_queue">Add to Queue</string>
+    <string name="oms_action_start_radio">Start Song Radio</string>
+    <string name="oms_action_add_favorite">Save to Favorites</string>
+    <string name="oms_action_remove_favorite">Remove from Favorites</string>
+    <string name="oms_action_hide_artist">Less from %1$s</string>
+    <string name="oms_action_share_song">Share Song</string>
+    <string name="oms_toast_playing_next">Playing next: %1$s</string>
+    <string name="oms_toast_added_to_queue">Added to queue</string>
+    <string name="oms_toast_radio_started">Starting radio for %1$s</string>
+    <string name="oms_toast_artist_hidden">Hiding songs from %1$s</string>
+    <string name="oms_action_undo">Undo</string>
+    <string name="oms_search_top_result">Top Result</string>
+    <string name="oms_search_recent">Recent Searches</string>
+    <string name="oms_search_clear_all">Clear</string>
+    <string name="oms_filter_all">All</string>
+    <string name="oms_filter_songs">Songs</string>
+    <string name="oms_filter_videos">Videos</string>
+    <string name="oms_filter_artists">Artists</string>
+    <string name="oms_filter_playlists">Playlists</string>
+    <string name="oms_profile_taste_artists">Your Top Artists</string>
+    <string name="oms_profile_hidden_artists">Hidden Artists (tap to restore)</string>
+    <string name="oms_profile_clear_history">Clear Listening History</string>
+    <string name="oms_chip_bangla">Bangla</string>
+    <string name="oms_chip_bollywood">Bollywood</string>
+    <string name="oms_chip_top_charts">Top Charts</string>
+    <string name="oms_search_playlists">Playlists &amp; Charts</string>
+    <string name="oms_search_videos">Music Videos</string>
+    <string name="oms_search_artists">Artists</string>
+    <string name="oms_search_songs">Songs</string>
+    <string name="oms_share_song_text">Listen to %1$s by %2$s on YouTube: https://youtu.be/%3$s</string>
+
 
     <!-- ============ NetworkScreen (net_) ============ -->
     <string name="net_title">Network</string>

@@ -143,6 +143,50 @@
         <item quantity="one">%1$s • %2$d गाना</item>
         <item quantity="other">%1$s • %2$d गाने</item>
     </plurals>
+    <string name="oms_listen_now_eyebrow">अभी सुनें</string>
+    <string name="oms_section_jump_back_in">फिर से सुनें</string>
+    <string name="oms_section_top_picks">आपके लिए खास चुनें</string>
+    <string name="oms_section_made_for_you">आपके लिए तैयार</string>
+    <string name="oms_section_on_repeat">बार-बार सुने गए</string>
+    <string name="oms_section_because_you_played">क्योंकि आपने %1$s सुना</string>
+    <string name="oms_section_charts">टॉप चार्ट्स</string>
+    <string name="oms_section_apple_charts">टॉप 25 हिट गाने</string>
+    <string name="oms_section_trending">ट्रेंडिंग गाने</string>
+    <string name="oms_section_new_releases">नई रिलीज़</string>
+    <string name="oms_action_shuffle">शफ़ल</string>
+    <string name="oms_action_radio">रेडियो</string>
+    <string name="oms_action_play_next">अगला चलाएं</string>
+    <string name="oms_action_add_to_queue">क्यू में जोड़ें</string>
+    <string name="oms_action_start_radio">सॉन्ग रेडियो शुरू करें</string>
+    <string name="oms_action_add_favorite">पसंदीदा में सहेजें</string>
+    <string name="oms_action_remove_favorite">पसंदीदा से हटाएं</string>
+    <string name="oms_action_hide_artist">%1$s के गाने कम दिखाएं</string>
+    <string name="oms_action_share_song">गाना शेयर करें</string>
+    <string name="oms_toast_playing_next">अगला बजेगा: %1$s</string>
+    <string name="oms_toast_added_to_queue">क्यू में जोड़ा गया</string>
+    <string name="oms_toast_radio_started">%1$s रेडियो शुरू हो रहा है</string>
+    <string name="oms_toast_artist_hidden">%1$s को छिपाया गया</string>
+    <string name="oms_action_undo">पूर्ववत</string>
+    <string name="oms_search_top_result">शीर्ष परिणाम</string>
+    <string name="oms_search_recent">हाल की खोजें</string>
+    <string name="oms_search_clear_all">साफ़ करें</string>
+    <string name="oms_filter_all">सभी</string>
+    <string name="oms_filter_songs">गाने</string>
+    <string name="oms_filter_videos">वीडियो</string>
+    <string name="oms_filter_artists">कलाकार</string>
+    <string name="oms_filter_playlists">प्लेलिस्ट</string>
+    <string name="oms_profile_taste_artists">आपके शीर्ष कलाकार</string>
+    <string name="oms_profile_hidden_artists">छिपाए गए कलाकार (वापस लाने के लिए टैप करें)</string>
+    <string name="oms_profile_clear_history">सुनने का इतिहास साफ़ करें</string>
+    <string name="oms_chip_bangla">बांग्ला</string>
+    <string name="oms_chip_bollywood">बॉलीवुड</string>
+    <string name="oms_chip_top_charts">टॉप चार्ट्स</string>
+    <string name="oms_search_playlists">प्लेलिस्ट और चार्ट</string>
+    <string name="oms_search_videos">म्यूज़िक वीडियो</string>
+    <string name="oms_search_artists">कलाकार</string>
+    <string name="oms_search_songs">गाने</string>
+    <string name="oms_share_song_text">YouTube पर %2$s का %1$s सुनें: https://youtu.be/%3$s</string>
+
 
     <!-- ============ NetworkScreen (net_) ============ -->
     <string name="net_title">नेटवर्क</string>

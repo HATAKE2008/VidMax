@@ -143,6 +143,50 @@
         <item quantity="one">%1$s • %2$dটি গান</item>
         <item quantity="other">%1$s • %2$dটি গান</item>
     </plurals>
+    <string name="oms_listen_now_eyebrow">এখন শুনুন</string>
+    <string name="oms_section_jump_back_in">আবার শুনুন</string>
+    <string name="oms_section_top_picks">আপনার জন্য সেরা বাছাই</string>
+    <string name="oms_section_made_for_you">আপনার জন্য তৈরি</string>
+    <string name="oms_section_on_repeat">বারবার শোনা</string>
+    <string name="oms_section_because_you_played">%1$s শোনার কারণে</string>
+    <string name="oms_section_charts">টপ চার্ট</string>
+    <string name="oms_section_apple_charts">টপ ২৫ হিট গান</string>
+    <string name="oms_section_trending">ট্রেন্ডিং গান</string>
+    <string name="oms_section_new_releases">নতুন রিলিজ</string>
+    <string name="oms_action_shuffle">শাফল</string>
+    <string name="oms_action_radio">রেডিও</string>
+    <string name="oms_action_play_next">এরপরে চালান</string>
+    <string name="oms_action_add_to_queue">কিউ-তে যোগ করুন</string>
+    <string name="oms_action_start_radio">সং রেডিও চালু করুন</string>
+    <string name="oms_action_add_favorite">পছন্দে রাখুন</string>
+    <string name="oms_action_remove_favorite">পছন্দ থেকে সরান</string>
+    <string name="oms_action_hide_artist">%1$s-এর গান কম দেখান</string>
+    <string name="oms_action_share_song">গান শেয়ার করুন</string>
+    <string name="oms_toast_playing_next">এরপরে বাজবে: %1$s</string>
+    <string name="oms_toast_added_to_queue">কিউ-তে যোগ হয়েছে</string>
+    <string name="oms_toast_radio_started">%1$s রেডিও চালু হচ্ছে</string>
+    <string name="oms_toast_artist_hidden">%1$s লুকানো হয়েছে</string>
+    <string name="oms_action_undo">পূর্বাবস্থা</string>
+    <string name="oms_search_top_result">সেরা ফলাফল</string>
+    <string name="oms_search_recent">সাম্প্রতিক সার্চ</string>
+    <string name="oms_search_clear_all">মুছুন</string>
+    <string name="oms_filter_all">সব</string>
+    <string name="oms_filter_songs">গান</string>
+    <string name="oms_filter_videos">ভিডিও</string>
+    <string name="oms_filter_artists">শিল্পী</string>
+    <string name="oms_filter_playlists">প্লেলিস্ট</string>
+    <string name="oms_profile_taste_artists">আপনার প্রিয় শিল্পীরা</string>
+    <string name="oms_profile_hidden_artists">লুকানো শিল্পী (ফিরিয়ে আনতে ট্যাপ করুন)</string>
+    <string name="oms_profile_clear_history">শোনার ইতিহাস মুছুন</string>
+    <string name="oms_chip_bangla">বাংলা</string>
+    <string name="oms_chip_bollywood">বলিউড</string>
+    <string name="oms_chip_top_charts">টপ চার্ট</string>
+    <string name="oms_search_playlists">প্লেলিস্ট ও চার্ট</string>
+    <string name="oms_search_videos">মিউজিক ভিডিও</string>
+    <string name="oms_search_artists">শিল্পীরা</string>
+    <string name="oms_search_songs">গান</string>
+    <string name="oms_share_song_text">YouTube-এ %2$s-এর %1$s শুনুন: https://youtu.be/%3$s</string>
+
 
     <!-- ============ NetworkScreen (net_) ============ -->
     <string name="net_title">নেটওয়ার্ক</string>
