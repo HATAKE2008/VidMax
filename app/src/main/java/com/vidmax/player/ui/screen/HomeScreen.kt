@@ -110,14 +110,17 @@ import com.vidmax.player.ui.components.MetaChip
 import com.vidmax.player.ui.components.DialogCancelButton
 import com.vidmax.player.ui.components.DialogConfirmButton
 import com.vidmax.player.ui.components.DialogHeaderBadge
+import androidx.compose.ui.unit.DpOffset
+import com.styropyr0.prismal.components.PrismalGlassButton
+import com.styropyr0.prismal.depth.PrismalDepthShadow
+import com.styropyr0.prismal.specular.PrismalSpecular
 import com.vidmax.player.ui.components.GlassActionGroupPill
 import com.vidmax.player.ui.components.GlassCircleButton
 import com.vidmax.player.ui.components.GlassEdgeStrokes
 import com.vidmax.player.ui.components.GlassTopScrim
+import com.vidmax.player.ui.components.PrismalLiquidSegmentedBar
 import com.vidmax.player.ui.components.SelectionBottomBar
 import com.vidmax.player.ui.components.glassBackdropSource
-import com.vidmax.player.ui.components.glassCapsuleBackdrop
-import com.vidmax.player.ui.components.glassEdgeRim
 import com.vidmax.player.ui.components.glassSurfaceBackdrop
 import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.ui.screen.tools.VaultQuickHideHost
@@ -1185,7 +1188,8 @@ fun HomeScreen(
               .zIndex(2f)) {
         GlassTopScrim(
             modifier = Modifier.matchParentSize(),
-            backgroundColor = colors.background)
+            backgroundColor = colors.background,
+            backdrop = contentBackdrop)
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1210,12 +1214,6 @@ fun HomeScreen(
             modifier =
                 Modifier.fillMaxWidth()
                     .padding(vertical = 6.dp)
-                    .shadow(
-                        elevation = 10.dp,
-                        shape = RoundedCornerShape(22.dp),
-                        ambientColor = Color.Black.copy(alpha = if (isDark) 0.26f else 0.08f),
-                        spotColor = Color.Black.copy(alpha = if (isDark) 0.42f else 0.16f))
-                    .clip(RoundedCornerShape(22.dp))
                     .glassSurfaceBackdrop(
                         backdrop = contentBackdrop,
                         isDark = isDark,
@@ -1642,121 +1640,65 @@ fun HomeScreen(
           }
         }
 
-        // 4-Segmented Liquid Glass Capsule Switcher
+        // 4-Segmented Prismal Liquid Glass Switcher
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.Center
         ) {
-          BoxWithConstraints(
-              modifier = Modifier
-                  .fillMaxWidth()
-                  .height(44.dp)
-                  .shadow(
-                      elevation = 8.dp,
-                      shape = CircleShape,
-                      ambientColor = Color.Black.copy(alpha = if (isDark) 0.24f else 0.08f),
-                      spotColor = Color.Black.copy(alpha = if (isDark) 0.36f else 0.14f))
-                  .clip(CircleShape)
-                  .glassCapsuleBackdrop(
-                      backdrop = contentBackdrop,
-                      isDark = isDark,
-                      fallbackColor = colors.surfaceContainer,
-                      blurRadius = 22.dp,
-                      stroke = if (isDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight)
-                  .padding(3.5.dp)) {
-            val segmentWidth = maxWidth / 4f
-            val indicatorOffset by animateDpAsState(
-                targetValue = when (currentContentMode) {
-                  HomeContentMode.VIDEO -> 0.dp
-                  HomeContentMode.FOLDER -> segmentWidth
-                  HomeContentMode.FAVORITES -> segmentWidth * 2
-                  HomeContentMode.PLAYLISTS -> segmentWidth * 3
+          val modes = HomeContentMode.entries
+          PrismalLiquidSegmentedBar(
+              backdrop = contentBackdrop,
+              segmentCount = modes.size,
+              selectedIndex = currentContentMode.ordinal,
+              onSelected = { index ->
+                val targetMode = modes.getOrNull(index) ?: return@PrismalLiquidSegmentedBar
+                if (currentContentMode != targetMode) {
+                  currentContentMode = targetMode
+                  viewModel.closeFolder()
+                  selection = selection.clear()
+                  prefs.edit().putString("home_content_mode", targetMode.name).apply()
+                }
+              },
+              height = 44.dp
+          ) { index, isActive ->
+            val mode = modes[index]
+            val contentColor by animateColorAsState(
+                targetValue = if (isActive) {
+                  if (isDark) Color.White else colors.onSurface
+                } else {
+                  if (isDark) Color.White.copy(alpha = 0.60f) else colors.onSurface.copy(alpha = 0.58f)
                 },
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessLow
-                ),
-                label = "contentModeIndicator")
-
-            Box(
-                modifier = Modifier
-                    .offset(x = indicatorOffset)
-                    .width(segmentWidth)
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(
-                        if (isDark) Color.White.copy(alpha = 0.16f)
-                        else Color.White.copy(alpha = 0.80f))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = if (isDark) listOf(
-                                Color.White.copy(alpha = 0.12f),
-                                Color.Transparent,
-                                Color.White.copy(alpha = 0.04f))
-                            else listOf(
-                                Color.White.copy(alpha = 0.45f),
-                                Color.Transparent)))
-                    .glassEdgeRim(
-                        config = if (isDark) GlassEdgeStrokes.IndicatorDark else GlassEdgeStrokes.IndicatorLight,
-                        isDark = isDark))
-
-            Row(modifier = Modifier.fillMaxSize()) {
-              HomeContentSegment(
-                  label = stringResource(R.string.home_segment_video),
-                  isActive = currentContentMode == HomeContentMode.VIDEO,
-                  modifier = Modifier.weight(1f).fillMaxHeight(),
-                  onClick = {
-                    if (currentContentMode != HomeContentMode.VIDEO) {
-                      currentContentMode = HomeContentMode.VIDEO
-                      viewModel.closeFolder()
-                      selection = selection.clear()
-                      prefs.edit().putString("home_content_mode", HomeContentMode.VIDEO.name).apply()
-                    }
-                  }) { tint, scale ->
-                Icon(painterResource(id = R.drawable.ic_video_library), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
+                animationSpec = tween(200),
+                label = "homeSegmentColor")
+            val iconScale by animateFloatAsState(
+                targetValue = if (isActive) 1.08f else 1.0f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
+                label = "homeSegmentScale")
+            val segmentLabel = when (mode) {
+              HomeContentMode.VIDEO -> stringResource(R.string.home_segment_video)
+              HomeContentMode.FOLDER -> stringResource(R.string.home_segment_folder)
+              HomeContentMode.FAVORITES -> stringResource(R.string.home_segment_recent)
+              HomeContentMode.PLAYLISTS -> stringResource(R.string.home_segment_playlists)
+            }
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            ) {
+              when (mode) {
+                HomeContentMode.VIDEO -> Icon(painterResource(id = R.drawable.ic_video_library), contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp).scale(iconScale))
+                HomeContentMode.FOLDER -> Icon(painterResource(id = R.drawable.ic_tabler_folder), contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp).scale(iconScale))
+                HomeContentMode.FAVORITES -> Icon(ImageVector.vectorResource(R.drawable.ic_tabler_history), contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp).scale(iconScale))
+                HomeContentMode.PLAYLISTS -> Icon(painterResource(id = R.drawable.ic_playlists_tab), contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp).scale(iconScale))
               }
-              HomeContentSegment(
-                  label = stringResource(R.string.home_segment_folder),
-                  isActive = currentContentMode == HomeContentMode.FOLDER,
-                  modifier = Modifier.weight(1f).fillMaxHeight(),
-                  onClick = {
-                    if (currentContentMode != HomeContentMode.FOLDER) {
-                      currentContentMode = HomeContentMode.FOLDER
-                      viewModel.closeFolder()
-                      selection = selection.clear()
-                      prefs.edit().putString("home_content_mode", HomeContentMode.FOLDER.name).apply()
-                    }
-                  }) { tint, scale ->
-                Icon(painterResource(id = R.drawable.ic_tabler_folder), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
-              }
-              HomeContentSegment(
-                  label = stringResource(R.string.home_segment_recent),
-                  isActive = currentContentMode == HomeContentMode.FAVORITES,
-                  modifier = Modifier.weight(1f).fillMaxHeight(),
-                  onClick = {
-                    if (currentContentMode != HomeContentMode.FAVORITES) {
-                      currentContentMode = HomeContentMode.FAVORITES
-                      viewModel.closeFolder()
-                      selection = selection.clear()
-                      prefs.edit().putString("home_content_mode", HomeContentMode.FAVORITES.name).apply()
-                    }
-                  }) { tint, scale ->
-                Icon(ImageVector.vectorResource(R.drawable.ic_tabler_history), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
-              }
-              HomeContentSegment(
-                  label = stringResource(R.string.home_segment_playlists),
-                  isActive = currentContentMode == HomeContentMode.PLAYLISTS,
-                  modifier = Modifier.weight(1f).fillMaxHeight(),
-                  onClick = {
-                    if (currentContentMode != HomeContentMode.PLAYLISTS) {
-                      currentContentMode = HomeContentMode.PLAYLISTS
-                      viewModel.closeFolder()
-                      selection = selection.clear()
-                      prefs.edit().putString("home_content_mode", HomeContentMode.PLAYLISTS.name).apply()
-                    }
-                  }) { tint, scale ->
-                Icon(painterResource(id = R.drawable.ic_playlists_tab), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
-              }
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(
+                  text = segmentLabel,
+                  color = contentColor,
+                  fontSize = 12.sp,
+                  fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis)
             }
           }
         }
@@ -1774,13 +1716,15 @@ fun HomeScreen(
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioLowBouncy,
                     stiffness = Spring.StiffnessMediumLow
-                )
+                ),
+                clip = false
             ) + fadeIn(animationSpec = tween(220)),
             exit = shrinkVertically(
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMediumLow
-                )
+                ),
+                clip = false
             ) + fadeOut(animationSpec = tween(180))
         ) {
           val filterChips = listOf(
@@ -1791,27 +1735,37 @@ fun HomeScreen(
               HomeVideoFilter.UNWATCHED to stringResource(R.string.home_filter_unwatched),
               HomeVideoFilter.LARGE to stringResource(R.string.home_filter_large),
           )
+          val chipSurfaceUnselected = if (isDark) {
+            Color(0xFF161820).copy(alpha = 0.42f)
+          } else {
+            colors.surfaceContainer.copy(alpha = 0.48f)
+          }
+          val chipShadow = Color.Black.copy(alpha = if (isDark) 0.22f else 0.09f)
+
           LazyRow(
               modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
               verticalAlignment = Alignment.CenterVertically) {
             item(key = "shuffle_pill") {
-              Row(
-                  modifier = Modifier
-                      .clip(CircleShape)
-                      .glassCapsuleBackdrop(
-                          backdrop = contentBackdrop,
-                          isDark = isDark,
-                          fallbackColor = colors.surfaceContainer,
-                          blurRadius = 18.dp,
-                          stroke = if (isDark) GlassEdgeStrokes.ControlDark else GlassEdgeStrokes.ControlLight)
-                      .clickable {
-                        val queue = displayedVideos.ifEmpty { videos }.shuffled()
-                        if (queue.isNotEmpty()) onVideoClick(queue, 0)
-                      }
-                      .padding(horizontal = 12.dp, vertical = 7.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+              PrismalGlassButton(
+                  onClick = {
+                    val queue = displayedVideos.ifEmpty { videos }.shuffled()
+                    if (queue.isNotEmpty()) onVideoClick(queue, 0)
+                  },
+                  backdrop = contentBackdrop.prismalLayer,
+                  height = 33.dp,
+                  blurRadius = 10.dp,
+                  refractionHeight = 8.dp,
+                  refractionAmount = 16.dp,
+                  chromaticAberration = 0.16f,
+                  saturation = 1.45f,
+                  pressLift = 2.5.dp,
+                  surfaceColor = chipSurfaceUnselected,
+                  specular = { PrismalSpecular(width = 0.55.dp, alpha = if (isDark) 0.78f else 0.90f) },
+                  depthShadow = { PrismalDepthShadow(radius = 12.dp, offset = DpOffset(0.dp, 2.dp), color = chipShadow) },
+                  contentPadding = PaddingValues(horizontal = 12.dp),
+                  horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
+              ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_tabler_arrows_shuffle),
                     contentDescription = null,
@@ -1827,29 +1781,31 @@ fun HomeScreen(
             }
             items(filterChips, key = { it.first.name }) { (filter, label) ->
               val selected = activeFilter == filter
-              Row(
-                  modifier = Modifier
-                      .clip(CircleShape)
-                      .then(
-                          if (selected) {
-                            Modifier.background(if (isDark) Color.White else colors.onSurface)
-                          } else {
-                            Modifier.glassCapsuleBackdrop(
-                                backdrop = contentBackdrop,
-                                isDark = isDark,
-                                fallbackColor = colors.surfaceContainer,
-                                blurRadius = 18.dp,
-                                stroke = if (isDark) GlassEdgeStrokes.ControlDark else GlassEdgeStrokes.ControlLight)
-                          })
-                      .clickable { activeFilter = filter }
-                      .padding(horizontal = 12.dp, vertical = 7.dp),
-                  verticalAlignment = Alignment.CenterVertically) {
+              PrismalGlassButton(
+                  onClick = { activeFilter = filter },
+                  backdrop = contentBackdrop.prismalLayer,
+                  height = 33.dp,
+                  blurRadius = 10.dp,
+                  refractionHeight = 8.dp,
+                  refractionAmount = 16.dp,
+                  chromaticAberration = 0.16f,
+                  saturation = 1.45f,
+                  pressLift = 2.5.dp,
+                  surfaceColor = if (selected) {
+                    if (isDark) Color.White.copy(alpha = 0.92f) else colors.onSurface
+                  } else {
+                    chipSurfaceUnselected
+                  },
+                  specular = { PrismalSpecular(width = 0.55.dp, alpha = if (isDark) 0.78f else 0.90f) },
+                  depthShadow = { PrismalDepthShadow(radius = 12.dp, offset = DpOffset(0.dp, 2.dp), color = chipShadow) },
+                  contentPadding = PaddingValues(horizontal = 12.dp)
+              ) {
                 Text(
                     text = label,
                     color = if (selected) {
                       if (isDark) Color(0xFF0E0E12) else colors.surface
                     } else {
-                      if (isDark) Color.White.copy(alpha = 0.80f) else colors.onSurfaceVariant
+                      if (isDark) Color.White.copy(alpha = 0.84f) else colors.onSurfaceVariant
                     },
                     fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,

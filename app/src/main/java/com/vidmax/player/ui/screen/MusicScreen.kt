@@ -128,9 +128,8 @@ import com.vidmax.player.ui.components.GlassActionGroupPill
 import com.vidmax.player.ui.components.GlassCircleButton
 import com.vidmax.player.ui.components.GlassEdgeStrokes
 import com.vidmax.player.ui.components.GlassTopScrim
+import com.vidmax.player.ui.components.PrismalLiquidSegmentedBar
 import com.vidmax.player.ui.components.glassBackdropSource
-import com.vidmax.player.ui.components.glassCapsuleBackdrop
-import com.vidmax.player.ui.components.glassEdgeRim
 import com.vidmax.player.ui.components.glassSurfaceBackdrop
 import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.viewmodel.LibraryViewModel
@@ -762,7 +761,8 @@ fun MusicScreen(
             .zIndex(2f)) {
       GlassTopScrim(
           modifier = Modifier.matchParentSize(),
-          backgroundColor = colors.background)
+          backgroundColor = colors.background,
+          backdrop = musicBackdrop)
       Column(
           modifier = Modifier
               .fillMaxWidth()
@@ -774,7 +774,6 @@ fun MusicScreen(
               modifier = Modifier
                   .fillMaxWidth()
                   .padding(top = 6.dp, bottom = 6.dp)
-                  .clip(RoundedCornerShape(22.dp))
                   .glassSurfaceBackdrop(
                       backdrop = musicBackdrop,
                       isDark = isDark,
@@ -941,112 +940,67 @@ fun MusicScreen(
 
         AnimatedVisibility(
             visible = isTabBarVisible,
-            enter = expandVertically(animationSpec = tween(250)) + fadeIn(animationSpec = tween(250)),
-            exit = shrinkVertically(animationSpec = tween(250)) + fadeOut(animationSpec = tween(250))
+            enter = expandVertically(animationSpec = tween(250), clip = false) + fadeIn(animationSpec = tween(250)),
+            exit = shrinkVertically(animationSpec = tween(250), clip = false) + fadeOut(animationSpec = tween(250))
         ) {
           Row(
               modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
               horizontalArrangement = Arrangement.Center
           ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .shadow(
-                        elevation = 8.dp,
-                        shape = CircleShape,
-                        ambientColor = Color.Black.copy(alpha = if (isDark) 0.24f else 0.08f),
-                        spotColor = Color.Black.copy(alpha = if (isDark) 0.36f else 0.14f))
-                    .clip(CircleShape)
-                    .glassCapsuleBackdrop(
-                        backdrop = musicBackdrop,
-                        isDark = isDark,
-                        fallbackColor = colors.surfaceContainer,
-                        blurRadius = 22.dp,
-                        stroke = if (isDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight)
-                    .padding(3.5.dp)
-            ) {
-              val tabWidth = maxWidth / tabsList.size
-              val indicatorOffset by animateDpAsState(
-                  targetValue = tabWidth * selectedTabIndex,
-                  animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-                  label = "indicatorOffset"
+            PrismalLiquidSegmentedBar(
+                backdrop = musicBackdrop,
+                segmentCount = tabsList.size,
+                selectedIndex = selectedTabIndex,
+                onSelected = { index ->
+                  val targetTab = tabsList.getOrNull(index) ?: return@PrismalLiquidSegmentedBar
+                  currentTab = targetTab
+                  activePlaylist = null
+                  activeAlbumName = null
+                  activeFolderName = null
+                },
+                height = 44.dp
+            ) { index, isSelected ->
+              val tabKey = tabsList[index]
+              val contentColor by animateColorAsState(
+                  targetValue = if (isSelected) {
+                    if (isDark) Color.White else colors.onSurface
+                  } else {
+                    if (isDark) Color.White.copy(alpha = 0.60f) else colors.onSurface.copy(alpha = 0.58f)
+                  },
+                  animationSpec = tween(200),
+                  label = "musicTabColor"
               )
-
-              Box(
-                  modifier = Modifier
-                      .offset(x = indicatorOffset)
-                      .width(tabWidth)
-                      .fillMaxHeight()
-                      .clip(CircleShape)
-                      .background(
-                          if (isDark) Color.White.copy(alpha = 0.16f)
-                          else Color.White.copy(alpha = 0.80f))
-                      .background(
-                          Brush.verticalGradient(
-                              colors = if (isDark) listOf(
-                                  Color.White.copy(alpha = 0.12f),
-                                  Color.Transparent,
-                                  Color.White.copy(alpha = 0.04f))
-                              else listOf(
-                                  Color.White.copy(alpha = 0.45f),
-                                  Color.Transparent)))
-                      .glassEdgeRim(
-                          config = if (isDark) GlassEdgeStrokes.IndicatorDark else GlassEdgeStrokes.IndicatorLight,
-                          isDark = isDark)
+              val iconScale by animateFloatAsState(
+                  targetValue = if (isSelected) 1.08f else 1.0f,
+                  animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
+                  label = "musicTabScale"
               )
-
+              val tabLabel = when (tabKey) {
+                "Songs" -> stringResource(R.string.msc_tab_songs)
+                "Folders" -> stringResource(R.string.msc_tab_folders)
+                "Playlists" -> stringResource(R.string.msc_tab_playlists)
+                else -> stringResource(R.string.msc_tab_favorites)
+              }
               Row(
-                  modifier = Modifier.fillMaxSize(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically) {
-                TabItem(
-                    title = stringResource(R.string.msc_tab_songs),
-                    isSelected = currentTab == "Songs",
-                    onClick = {
-                      currentTab = "Songs"
-                      activePlaylist = null
-                      activeAlbumName = null
-                      activeFolderName = null
-                    }) { tint, scale ->
-                  Icon(painterResource(id = R.drawable.ic_tabler_music), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
+                  horizontalArrangement = Arrangement.Center,
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.padding(horizontal = 4.dp)
+              ) {
+                when (tabKey) {
+                  "Songs" -> Icon(painterResource(id = R.drawable.ic_tabler_music), contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp).scale(iconScale))
+                  "Folders" -> Icon(painterResource(id = R.drawable.ic_tabler_folder), contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp).scale(iconScale))
+                  "Playlists" -> Icon(painterResource(id = R.drawable.ic_tabler_playlist), contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp).scale(iconScale))
+                  else -> Icon(ImageVector.vectorResource(R.drawable.ic_tabler_heart), contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp).scale(iconScale))
                 }
-
-                TabItem(
-                    title = stringResource(R.string.msc_tab_folders),
-                    isSelected = currentTab == "Folders",
-                    onClick = {
-                      currentTab = "Folders"
-                      activePlaylist = null
-                      activeAlbumName = null
-                      activeFolderName = null
-                    }) { tint, scale ->
-                  Icon(painterResource(id = R.drawable.ic_tabler_folder), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
-                }
-
-                TabItem(
-                    title = stringResource(R.string.msc_tab_playlists),
-                    isSelected = currentTab == "Playlists",
-                    onClick = {
-                      currentTab = "Playlists"
-                      activePlaylist = null
-                      activeAlbumName = null
-                      activeFolderName = null
-                    }) { tint, scale ->
-                  Icon(painterResource(id = R.drawable.ic_tabler_playlist), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
-                }
-
-                TabItem(
-                    title = stringResource(R.string.msc_tab_favorites),
-                    isSelected = currentTab == "Favorites",
-                    onClick = {
-                      currentTab = "Favorites"
-                      activePlaylist = null
-                      activeAlbumName = null
-                      activeFolderName = null
-                    }) { tint, scale ->
-                  Icon(ImageVector.vectorResource(R.drawable.ic_tabler_heart), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
-                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = tabLabel,
+                    color = contentColor,
+                    fontSize = 12.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
               }
             }
           }

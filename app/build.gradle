@@ -183,4 +183,7 @@ dependencies {
     // Open-source pure-Java LAME MP3 encoder (LGPL) & ZXing QR generator (Apache 2.0)
     implementation 'de.sciss:jump3r:1.0.5'
     implementation 'com.google.zxing:core:3.5.4'
+
+    // PrismalAGSL liquid glass engine (vendored local module for Kotlin 2.3.0 & minSdk 24)
+    implementation project(':prismal')
 }

@@ -612,10 +612,14 @@ fun VidMaxTheme(
         else -> appTheme.getLightColorScheme()
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = typographyWithFontFamily(appFontFamily),
-        shapes = VidMaxShapes,
-        content = content
-    )
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.styropyr0.prismal.LocalPrismalDarkTheme provides useDarkTheme
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = typographyWithFontFamily(appFontFamily),
+            shapes = VidMaxShapes,
+            content = content
+        )
+    }
 }

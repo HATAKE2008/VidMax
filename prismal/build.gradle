@@ -1,0 +1,96 @@
+plugins {
+    id 'com.android.library'
+    id 'kotlin-android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+abstract class GenerateAgslSources extends DefaultTask {
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getSourceDir()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void generate() {
+        def shaders = sourceDir.get().asFile
+                .listFiles({ file -> file.name.endsWith('.agsl') } as FileFilter)
+        def sorted = (shaders ?: [] as File[]).sort { it.name }
+        def outRoot = outputDir.get().asFile
+        if (outRoot.exists()) {
+            outRoot.deleteDir()
+        }
+        def packageDir = new File(outRoot, 'com/styropyr0/prismal/internal')
+        packageDir.mkdirs()
+
+        def quote = '"""'
+        def sb = new StringBuilder()
+        sb.append("package com.styropyr0.prismal.internal\n\n")
+        sb.append("internal object PrismalAgslSources {\n")
+        sb.append("    val files: Map<String, String> = mapOf(\n")
+        sorted.each { shader ->
+            def body = shader.getText('UTF-8')
+                    .replace("\r\n", "\n")
+                    .replace('$', '${\'$\'}')
+            sb.append("        \"${shader.name}\" to ${quote}${body}${quote},\n")
+        }
+        sb.append("    )\n")
+        sb.append("}\n")
+        new File(packageDir, 'PrismalAgslSources.kt').setText(sb.toString(), 'UTF-8')
+    }
+}
+
+def generateAgslSources = tasks.register('generateAgslSources', GenerateAgslSources) {
+    sourceDir.set(layout.projectDirectory.dir('src/main/agsl'))
+    outputDir.set(layout.buildDirectory.dir('generated/agsl/main/kotlin'))
+}
+
+android {
+    namespace "com.styropyr0.prismal"
+    compileSdk 37
+
+    defaultConfig {
+        minSdk 24
+        consumerProguardFiles "consumer-rules.pro"
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+        freeCompilerArgs += [
+                '-Xcontext-parameters',
+                '-opt-in=kotlin.time.ExperimentalTime'
+        ]
+    }
+
+    buildFeatures {
+        compose true
+    }
+
+    sourceSets {
+        main {
+            java.srcDir(layout.buildDirectory.dir('generated/agsl/main/kotlin').get().asFile)
+        }
+    }
+}
+
+preBuild.dependsOn(generateAgslSources)
+
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    dependsOn(generateAgslSources)
+}
+
+dependencies {
+    api 'androidx.compose.runtime:runtime:1.12.0'
+    api 'androidx.compose.foundation:foundation:1.12.0'
+    api 'androidx.compose.ui:ui:1.12.0'
+    api 'androidx.compose.ui:ui-graphics:1.12.0'
+    implementation 'androidx.compose.ui:ui-util:1.12.0'
+    implementation 'androidx.annotation:annotation:1.9.1'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
+}
