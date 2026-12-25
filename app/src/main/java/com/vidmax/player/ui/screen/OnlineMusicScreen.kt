@@ -56,8 +56,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.pluralStringResource
@@ -66,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -77,8 +81,16 @@ import com.vidmax.player.data.model.ArtistItem
 import com.vidmax.player.data.model.SongItem
 import com.vidmax.player.ui.components.ArtworkImage
 import com.vidmax.player.ui.components.CategorySkeletonRow
+import com.vidmax.player.ui.components.GlassActionGroupPill
+import com.vidmax.player.ui.components.GlassBackdropState
+import com.vidmax.player.ui.components.GlassCircleButton
+import com.vidmax.player.ui.components.GlassEdgeStrokes
+import com.vidmax.player.ui.components.GlassTopScrim
 import com.vidmax.player.ui.components.MeldChipsRow
 import com.vidmax.player.ui.components.MeldSpeedDialSection
+import com.vidmax.player.ui.components.glassBackdropSource
+import com.vidmax.player.ui.components.glassSurfaceBackdrop
+import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.ui.components.shimmer
 import com.vidmax.player.viewmodel.LibraryViewModel
 import com.vidmax.player.viewmodel.MusicHomeUiState
@@ -253,55 +265,35 @@ fun OnlineMusicScreen(
         }
     }
 
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+    val density = LocalDensity.current
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val onlineBackdrop = rememberGlassBackdrop(backgroundColor = colors.background)
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val topHeaderHeight = if (headerHeightPx > 0) {
+        with(density) { headerHeightPx.toDp() }
+    } else {
+        statusBarTop + 72.dp
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(colors.background)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            
-            AnimatedVisibility(
-                visible = isTopBarVisible || isSearchActive || isSearchOpen,
-                enter = expandVertically(animationSpec = tween(300)) + fadeIn(animationSpec = tween(300)),
-                exit = shrinkVertically(animationSpec = tween(300)) + fadeOut(animationSpec = tween(300))
-            ) {
-                Column {
-                    Crossfade(
-                        targetState = isSearchOpen || isSearchActive,
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
-                        label = "headerSearchToggle"
-                    ) { showSearchBar ->
-                        if (showSearchBar) {
-                            OnlineSearchBar(
-                                query = searchState.query,
-                                onQueryChange = { searchViewModel.onQueryChange(it) },
-                                onClearClick = { searchViewModel.clearSearch() },
-                                onSearchAction = { focusManager.clearFocus() },
-                                onBackClick = {
-                                    isSearchOpen = false
-                                    searchViewModel.clearSearch()
-                                    focusManager.clearFocus()
-                                },
-                                focusRequester = searchFocusRequester
-                            )
-                        } else {
-                            OnlineHeader(
-                                onProfileClick = { showProfileSheet = true },
-                                onSearchClick = { isSearchOpen = true },
-                                onSettingsClick = onSettingsClick
-                            )
-                        }
-                    }
-                }
+        LaunchedEffect(isSearchOpen) {
+            if (isSearchOpen) {
+                delay(250)
+                runCatching { searchFocusRequester.requestFocus() }
             }
+        }
 
-            LaunchedEffect(isSearchOpen) {
-                if (isSearchOpen) {
-                    delay(250)
-                    runCatching { searchFocusRequester.requestFocus() }
-                }
-            }
-
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .glassBackdropSource(onlineBackdrop)
+        ) {
             Crossfade(
                 targetState = isSearchActive,
                 animationSpec = tween(300, easing = FastOutSlowInEasing),
@@ -310,7 +302,8 @@ fun OnlineMusicScreen(
                 if (showSearch) {
                     OnlineSearchContent(
                         searchState = searchState,
-                        onSongClick = handleSongClick
+                        onSongClick = handleSongClick,
+                        topContentPadding = topHeaderHeight + 4.dp
                     )
                 } else {
                     MeldOnlineHomeContent(
@@ -332,8 +325,63 @@ fun OnlineMusicScreen(
                                 handleSongClick(distinct.random())
                             }
                         },
-                        onRefresh = { homeViewModel.loadHomeScreenData(forceRefresh = true) }
+                        onRefresh = { homeViewModel.loadHomeScreenData(forceRefresh = true) },
+                        topContentPadding = topHeaderHeight + 4.dp,
+                        indicatorTopPadding = topHeaderHeight
                     )
+                }
+            }
+        }
+
+        // Transparent floating glass header overlay
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .zIndex(2f)
+        ) {
+            GlassTopScrim(
+                modifier = Modifier.matchParentSize(),
+                backgroundColor = colors.background
+            )
+            AnimatedVisibility(
+                visible = isTopBarVisible || isSearchActive || isSearchOpen,
+                enter = expandVertically(animationSpec = tween(280)) + fadeIn(animationSpec = tween(280)),
+                exit = shrinkVertically(animationSpec = tween(250)) + fadeOut(animationSpec = tween(250))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .onSizeChanged { headerHeightPx = it.height }
+                ) {
+                    Crossfade(
+                        targetState = isSearchOpen || isSearchActive,
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        label = "headerSearchToggle"
+                    ) { showSearchBar ->
+                        if (showSearchBar) {
+                            OnlineSearchBar(
+                                query = searchState.query,
+                                onQueryChange = { searchViewModel.onQueryChange(it) },
+                                onClearClick = { searchViewModel.clearSearch() },
+                                onSearchAction = { focusManager.clearFocus() },
+                                onBackClick = {
+                                    isSearchOpen = false
+                                    searchViewModel.clearSearch()
+                                    focusManager.clearFocus()
+                                },
+                                focusRequester = searchFocusRequester
+                            )
+                        } else {
+                            OnlineHeader(
+                                backdrop = onlineBackdrop,
+                                onProfileClick = { showProfileSheet = true },
+                                onSearchClick = { isSearchOpen = true },
+                                onSettingsClick = onSettingsClick
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -419,6 +467,7 @@ fun OnlineMusicScreen(
                     isLoading = playerState.isLoadingStream,
                     progress = progress,
                     isFavorite = playerState.isFavorite,
+                    backdrop = onlineBackdrop,
                     onPlayPauseClick = { playerViewModel.togglePlayPause() },
                     onNextClick = { playerViewModel.playNextOnlineSong() },
                     onToggleFavorite = { playerViewModel.toggleFavorite() },
@@ -491,10 +540,14 @@ fun OnlineMusicScreen(
 
 @Composable
 private fun OnlineHeader(
+    backdrop: GlassBackdropState,
     onProfileClick: () -> Unit,
     onSearchClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+    val iconTint = if (isDark) Color.White.copy(alpha = 0.92f) else colors.onSurface
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val greeting = when (hour) {
         in 5..11 -> stringResource(R.string.oms_greeting_morning)
@@ -505,64 +558,60 @@ private fun OnlineHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = greeting,
-                fontSize = 14.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = colors.onSurfaceVariant.copy(alpha = 0.72f)
             )
             Text(
                 text = "VidMax",
-                fontSize = 32.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.primary
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp,
+                color = colors.onBackground
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            HeaderIconButton(icon = ImageVector.vectorResource(R.drawable.ic_tabler_user_circle), onClick = onProfileClick)
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable(onClick = onSearchClick),
-                contentAlignment = Alignment.Center
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GlassActionGroupPill(backdrop = backdrop) {
+                IconButton(onClick = onProfileClick, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_user_circle),
+                        contentDescription = "Profile",
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(onClick = onSearchClick, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_tabler_search),
+                        contentDescription = "Search",
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            GlassCircleButton(
+                backdrop = backdrop,
+                onClick = onSettingsClick,
+                contentDescription = "Settings",
+                size = 40.dp
             ) {
                 Icon(
-                    painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_tabler_search),
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_settings),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp)
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
                 )
             }
-            HeaderIconButton(icon = ImageVector.vectorResource(R.drawable.ic_tabler_settings), onClick = onSettingsClick)
         }
-    }
-}
-
-@Composable
-private fun HeaderIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(42.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(24.dp)
-        )
     }
 }
 
@@ -651,7 +700,9 @@ fun MeldOnlineHomeContent(
     onArtistClick: (ArtistItem) -> Unit,
     onPlayQueue: (List<SongItem>) -> Unit,
     onRandomize: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    topContentPadding: Dp = 8.dp,
+    indicatorTopPadding: Dp = 0.dp
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
     val quickPicks = remember(homeState.categories, homeState.quickPicks) {
@@ -680,14 +731,16 @@ fun MeldOnlineHomeContent(
             PullToRefreshDefaults.LoadingIndicator(
                 state = pullToRefreshState,
                 isRefreshing = homeState.isLoading,
-                modifier = Modifier.align(Alignment.TopCenter))
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = indicatorTopPadding))
         },
         modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 160.dp, top = 8.dp)
+            contentPadding = PaddingValues(bottom = 160.dp, top = topContentPadding)
         ) {
             when {
                 homeState.isLoading && homeState.categories.isEmpty() -> {
@@ -1569,6 +1622,7 @@ fun MeldPlaylistDetailScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1705,6 +1759,7 @@ fun MeldArtistDetailScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -2023,7 +2078,8 @@ fun OnlineSearchBar(
 @Composable
 fun OnlineSearchContent(
     searchState: SearchUiState,
-    onSongClick: (SongItem) -> Unit
+    onSongClick: (SongItem) -> Unit,
+    topContentPadding: Dp = 8.dp
 ) {
     if (searchState.isSearching) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -2034,7 +2090,7 @@ fun OnlineSearchContent(
     } else if (searchState.searchResults.isNotEmpty()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 160.dp)
+            contentPadding = PaddingValues(start = 16.dp, top = topContentPadding, end = 16.dp, bottom = 160.dp)
         ) {
             item {
                 Text(
@@ -2122,138 +2178,176 @@ fun OnlineMiniPlayer(
     onPlayPauseClick: () -> Unit,
     onNextClick: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    backdrop: GlassBackdropState? = null
 ) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+    val miniShape = RoundedCornerShape(22.dp)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp)
             .padding(bottom = 8.dp)
-            .shadow(16.dp, RoundedCornerShape(50), spotColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))
-            .clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .shadow(
+                elevation = 14.dp,
+                shape = miniShape,
+                ambientColor = Color.Black.copy(alpha = if (isDark) 0.28f else 0.10f),
+                spotColor = Color.Black.copy(alpha = if (isDark) 0.44f else 0.20f)
+            )
+            .clip(miniShape)
+            .then(
+                if (backdrop != null) {
+                    Modifier.glassSurfaceBackdrop(
+                        backdrop = backdrop,
+                        isDark = isDark,
+                        fallbackColor = colors.surfaceContainer,
+                        cornerRadius = 22.dp,
+                        blurRadius = 22.dp,
+                        stroke = if (isDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight
+                    )
+                } else {
+                    Modifier
+                        .background(
+                            if (isDark) Color(0xFF16181F).copy(alpha = 0.88f)
+                            else colors.surfaceContainerHighest.copy(alpha = 0.94f)
+                        )
+                        .border(
+                            width = 0.8.dp,
+                            color = if (isDark) Color.White.copy(alpha = 0.16f)
+                            else colors.outlineVariant.copy(alpha = 0.35f),
+                            shape = miniShape
+                        )
+                }
+            )
             .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(
+                        if (isDark) Color.White.copy(alpha = 0.08f)
+                        else colors.surfaceVariant
+                    )
+                    .border(
+                        width = 0.6.dp,
+                        color = if (isDark) Color.White.copy(alpha = 0.16f)
+                        else Color.Black.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(11.dp)
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) { onPlayPauseClick() },
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(
-                    progress = { 1f },
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
-                    strokeWidth = 3.dp,
-                    trackColor = Color.Transparent
-                )
-                CircularProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 3.dp,
-                    strokeCap = StrokeCap.Round,
-                    trackColor = Color.Transparent
+                ArtworkImage(
+                    videoId = song.videoId,
+                    fallbackUrl = song.thumbnailUrl,
+                    contentDescription = "Album Art",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surface),
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.28f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    ArtworkImage(
-                        videoId = song.videoId,
-                        fallbackUrl = song.thumbnailUrl,
-                        contentDescription = "Album Art",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.35f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isLoading) {
-                            LoadingIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = Color.White
-                            )
-                        } else {
-                            Icon(
-                                painter = androidx.compose.ui.res.painterResource(
-                                    id = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
-                                ),
-                                contentDescription = "Play/Pause",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                    if (isLoading) {
+                        LoadingIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = Color.White
+                        )
+                    } else {
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(
+                                id = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
+                            ),
+                            contentDescription = "Play/Pause",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = song.title,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
+                    color = if (isDark) Color.White else colors.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = song.artist,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
+                    color = if (isDark) Color.White.copy(alpha = 0.68f) else colors.onSurfaceVariant,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .clickable { onNextClick() },
-                    contentAlignment = Alignment.Center
+            Spacer(modifier = Modifier.width(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onNextClick,
+                    modifier = Modifier.size(38.dp)
                 ) {
                     Icon(
                         painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_tabler_player_skip_forward),
                         contentDescription = "Next Track",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(24.dp)
+                        tint = if (isDark) Color.White.copy(alpha = 0.92f) else colors.onSurface,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .clickable { onToggleFavorite() },
-                    contentAlignment = Alignment.Center
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.size(38.dp)
                 ) {
                     Icon(
                         imageVector = if (isFavorite) ImageVector.vectorResource(R.drawable.ic_tabler_heart_filled) else ImageVector.vectorResource(R.drawable.ic_tabler_heart),
                         contentDescription = "Favorite",
-                        tint = if (isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(24.dp)
+                        tint = if (isFavorite) Color(0xFFFF3B5C)
+                        else if (isDark) Color.White.copy(alpha = 0.88f) else colors.onSurface,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
+        }
+
+        // Thin inset progress track
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 2.dp)
+                .height(2.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isDark) Color.White.copy(alpha = 0.14f)
+                    else Color.Black.copy(alpha = 0.10f)
+                )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(progress.coerceIn(0f, 1f))
+                    .clip(CircleShape)
+                    .background(
+                        if (isDark) Color.White.copy(alpha = 0.88f)
+                        else colors.primary
+                    )
+            )
         }
     }
 }

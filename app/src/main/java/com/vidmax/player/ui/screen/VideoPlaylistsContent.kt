@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ColumnScope
@@ -121,6 +122,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.vectorResource
@@ -160,6 +162,7 @@ fun VideoPlaylistsContent(
   onSelectionChange: (VideoSelection) -> Unit,
   onPlayVideos: (List<VideoItem>, Int) -> Unit,
   onDeleteRequest: (VideoItem) -> Unit,
+  topContentPadding: Dp = 0.dp,
 ) {
   val playlists by viewModel.videoPlaylists.collectAsState()
   val context = LocalContext.current
@@ -235,7 +238,7 @@ fun VideoPlaylistsContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp)
+                .padding(top = topContentPadding, bottom = 8.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
                 .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -282,7 +285,10 @@ fun VideoPlaylistsContent(
       Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
         if (playlists.isEmpty()) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(32.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = if (inListSelection) 0.dp else topContentPadding)
+                .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center) {
               Icon(
@@ -332,7 +338,7 @@ fun VideoPlaylistsContent(
         LazyColumn(
             // P4c: cap line length on tablets, same 1100dp pattern as Home.
             modifier = Modifier.align(Alignment.TopCenter).fillMaxSize().widthIn(max = 1100.dp),
-            contentPadding = PaddingValues(bottom = 130.dp),
+            contentPadding = PaddingValues(top = if (inListSelection) 6.dp else topContentPadding, bottom = 130.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
               items(items = visiblePlaylists, key = { it.playlist.id }) { entry ->
                 PlaylistCard(
@@ -807,7 +813,7 @@ private fun PlaylistDetailContent(
   // Long-press drives the shared selection system; all actions live in the
   // global top/bottom bars, so no local menu host is needed here.
 
-  Column(modifier = Modifier.fillMaxSize()) {
+  Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
         shape = RoundedCornerShape(24.dp),

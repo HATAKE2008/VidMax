@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge // 🔥 Edge to Edge ইম্পোর্ট
 import androidx.activity.result.ActivityResultLauncher
@@ -71,6 +72,19 @@ class MainActivity : AppCompatActivity() {
           DarkMode.Dark -> true
           DarkMode.Light -> false
           DarkMode.System -> isSystemDark
+      }
+
+      LaunchedEffect(useDarkTheme) {
+          val transparent = android.graphics.Color.TRANSPARENT
+          val barStyle = if (useDarkTheme) {
+              SystemBarStyle.dark(transparent)
+          } else {
+              SystemBarStyle.light(transparent, transparent)
+          }
+          enableEdgeToEdge(
+              statusBarStyle = barStyle,
+              navigationBarStyle = barStyle
+          )
       }
 
       // 🔥 রিয়েল-টাইম থিম ভ্যালু পাস করা হচ্ছে

@@ -42,6 +42,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -72,11 +73,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -90,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
@@ -106,7 +110,16 @@ import com.vidmax.player.ui.components.MetaChip
 import com.vidmax.player.ui.components.DialogCancelButton
 import com.vidmax.player.ui.components.DialogConfirmButton
 import com.vidmax.player.ui.components.DialogHeaderBadge
+import com.vidmax.player.ui.components.GlassActionGroupPill
+import com.vidmax.player.ui.components.GlassCircleButton
+import com.vidmax.player.ui.components.GlassEdgeStrokes
+import com.vidmax.player.ui.components.GlassTopScrim
 import com.vidmax.player.ui.components.SelectionBottomBar
+import com.vidmax.player.ui.components.glassBackdropSource
+import com.vidmax.player.ui.components.glassCapsuleBackdrop
+import com.vidmax.player.ui.components.glassEdgeRim
+import com.vidmax.player.ui.components.glassSurfaceBackdrop
+import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.ui.screen.tools.VaultQuickHideHost
 import com.vidmax.player.ui.selection.VideoSelection
 import com.vidmax.player.viewmodel.LibraryViewModel
@@ -157,13 +170,9 @@ private fun watchedFraction(video: VideoItem, prefs: SharedPreferences): Float {
 private fun resolutionBadgeColors(resolution: String, primary: Color, onSurfaceVariant: Color): Pair<Color, Color> {
   return when {
     resolution.contains("4K", ignoreCase = true) || resolution.contains("2160") ->
-        Color(0xFFF59E0B).copy(alpha = 0.18f) to Color(0xFFF59E0B)
-    resolution.contains("2K", ignoreCase = true) || resolution.contains("1440") || resolution.contains("1080") ->
-        primary.copy(alpha = 0.16f) to primary
-    resolution.contains("720") ->
-        Color(0xFF06B6D4).copy(alpha = 0.16f) to Color(0xFF06B6D4)
+        Color(0xFFF59E0B).copy(alpha = 0.14f) to Color(0xFFFBBF24)
     else ->
-        onSurfaceVariant.copy(alpha = 0.14f) to onSurfaceVariant
+        onSurfaceVariant.copy(alpha = 0.11f) to onSurfaceVariant.copy(alpha = 0.92f)
   }
 }
 
@@ -640,16 +649,553 @@ fun HomeScreen(
         })
   }
 
-  Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-    Column(
-        modifier =
-            Modifier.align(Alignment.TopCenter)
-                .fillMaxHeight()
-                .fillMaxWidth()
-                .widthIn(max = 1100.dp)
-                .padding(horizontal = 16.dp)) {
-      Spacer(modifier = Modifier.height(6.dp))
+  val colors = MaterialTheme.colorScheme
+  val isDark = colors.background.luminance() < 0.5f
+  val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+  val contentBackdrop = rememberGlassBackdrop(backgroundColor = colors.background)
+  var headerHeightPx by remember { mutableIntStateOf(0) }
+  val topContentInset = when {
+    openedVideoPlaylist != null -> 0.dp
+    headerHeightPx > 0 -> with(density) { headerHeightPx.toDp() }
+    else -> statusBarTop + (if (isInsideFolder || inSelectionMode) 68.dp else 124.dp)
+  }
 
+  Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
+    // Layer 1: Full-bleed scrolling media content sampled by Liquid Glass chrome
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .glassBackdropSource(contentBackdrop),
+        contentAlignment = Alignment.TopCenter) {
+      PullToRefreshBox(
+          isRefreshing = isRefreshing,
+          onRefresh = { viewModel.refreshVideos() },
+          state = pullToRefreshState,
+          indicator = {
+            PullToRefreshDefaults.LoadingIndicator(
+                state = pullToRefreshState,
+                isRefreshing = isRefreshing,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = topContentInset))
+          },
+          modifier = Modifier.fillMaxHeight().fillMaxWidth().widthIn(max = 1100.dp).padding(horizontal = 16.dp)) {
+        Crossfade(targetState = isLoading, animationSpec = tween(400), label = "loadingAnim") {
+            loading ->
+        when {
+          loading -> {
+            Box(modifier = Modifier.fillMaxSize().padding(top = topContentInset), contentAlignment = Alignment.Center) {
+              LoadingIndicator(
+                  modifier = Modifier.size(48.dp),
+                  color = MaterialTheme.colorScheme.primary)
+            }
+          }
+          !hasPermission -> {
+            Box(modifier = Modifier.fillMaxSize().padding(top = topContentInset), contentAlignment = Alignment.Center) {
+              Text(
+                  text = stringResource(R.string.home_storage_permission),
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  fontSize = 15.sp,
+                  lineHeight = 22.sp,
+                  textAlign = TextAlign.Center)
+            }
+          }
+          videos.isEmpty() && !(currentContentMode == HomeContentMode.FOLDER && folders.isNotEmpty()) -> {
+            Box(modifier = Modifier.fillMaxSize().padding(top = topContentInset), contentAlignment = Alignment.Center) {
+              EmptyState(
+                  icon = ImageVector.vectorResource(R.drawable.ic_tabler_folder),
+                  title =
+                      if (libraryError != null) libraryError!!
+                      else if (searchQuery.isNotEmpty()) stringResource(R.string.home_no_videos_match, searchQuery)
+                      else stringResource(R.string.home_no_videos_found),
+                  subtitle = stringResource(R.string.home_storage_permission),
+                  actionLabel = if (libraryError != null && hasPermission) stringResource(R.string.home_retry) else null,
+                  onAction = if (libraryError != null && hasPermission) { { viewModel.refreshVideos() } } else null)
+            }
+          }
+          else -> {
+            Crossfade(
+                targetState = currentContentMode,
+                animationSpec = tween(400),
+                label = "homeContentAnim") { mode ->
+                  when (mode) {
+                    HomeContentMode.VIDEO -> {
+                      Box(modifier = Modifier.fillMaxSize().nestedScroll(quickFilterNestedScroll)) {
+                        val lastPlayedVideoIndex =
+                            remember(videos, recentVideoPath) {
+                              videos.indexOfFirst { it.path == recentVideoPath }
+                            }
+                        val lastVideo = videos.getOrNull(lastPlayedVideoIndex)
+                        if (displayedVideos.isEmpty() && activeFilter != HomeVideoFilter.ALL) {
+                          Box(modifier = Modifier.fillMaxSize().padding(top = topContentInset), contentAlignment = Alignment.Center) {
+                            EmptyState(
+                                icon = ImageVector.vectorResource(R.drawable.ic_tabler_adjustments),
+                                title = stringResource(R.string.home_filter_empty_title),
+                                subtitle = stringResource(R.string.home_filter_empty_subtitle),
+                                actionLabel = stringResource(R.string.home_filter_show_all),
+                                onAction = { activeFilter = HomeVideoFilter.ALL })
+                          }
+                        } else {
+                      Crossfade(
+                          targetState = currentViewStyle,
+                          animationSpec = tween(400),
+                          modifier = Modifier.fillMaxSize(),
+                          label = "videoViewAnim") { style ->
+                            when (style) {
+                              HomeViewStyle.LIST -> {
+                                LazyColumn(
+                                    state = videoListState,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(top = topContentInset + 6.dp, bottom = 130.dp)) {
+                                      if (lastVideo != null && activeFilter == HomeVideoFilter.ALL) {
+                                        item(key = "continue_watching") {
+                                          ContinueWatchingPill(
+                                              video = lastVideo,
+                                              formatTime = viewModel::formatDuration,
+                                              visible = true,
+                                              onResume = { resumeLastVideo() },
+                                              resumeTick = resumeTick,
+                                              modifier = Modifier.fillMaxWidth())
+                                        }
+                                      }
+                                      itemsIndexed(
+                                          items = displayedVideos, key = { _, video -> video.id }) {
+                                          index,
+                                          video ->
+                                        val isSelected = selection.isSelected(video.path)
+                                        val watchedMs = remember(video.path, resumeTick) {
+                                          prefs.getLong("resume_pos_${video.path}", 0L)
+                                        }
+                                        val progress = remember(video.duration, watchedMs) {
+                                          if (video.duration > 0L && watchedMs > 0L) {
+                                            (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
+                                          } else 0f
+                                        }
+                                        Box(modifier = Modifier.animateItem()) {
+                                          PremiumVideoListCard(
+                                              video = video,
+                                              duration = viewModel.formatDuration(video.duration),
+                                              size = viewModel.formatSize(video.size),
+                                              resolution = viewModel.getResolutionLabel(video.width, video.height),
+                                              isSelected = isSelected,
+                                              isFavorite = favoriteVideoPaths.contains(video.path),
+                                              watchedProgress = progress,
+                                              isNew = isVideoNew(video, nowMs, watchedMs),
+                                              onMoreClick = { actionMenuVideo = video },
+                                              onClick = {
+                                                if (inSelectionMode) {
+                                                  selection = selection.toggle(video.path)
+                                                } else {
+                                                  onVideoClick(displayedVideos, index)
+                                                }
+                                              },
+                                              onLongClick = {
+                                                selection = selection.toggle(video.path)
+                                              })
+                                        }
+                                      }
+                                    }
+                              }
+                              HomeViewStyle.GRID_MEDIUM -> {
+                                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                  val autoColumns =
+                                      (maxWidth / 170.dp).toInt().coerceIn(2, 12)
+                                  val gridColumns =
+                                      if (gridColumnsOverride == 0) autoColumns
+                                      else gridColumnsOverride.coerceIn(1, 12)
+                                  LazyVerticalGrid(
+                                      state = videoGridState,
+                                      columns = GridCells.Fixed(gridColumns),
+                                      horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                      verticalArrangement = Arrangement.spacedBy(12.dp),
+                                      contentPadding = PaddingValues(top = topContentInset + 6.dp, bottom = 130.dp)) {
+                                        if (lastVideo != null && activeFilter == HomeVideoFilter.ALL) {
+                                          item(
+                                              key = "continue_watching",
+                                              span = { GridItemSpan(maxLineSpan) }) {
+                                            ContinueWatchingPill(
+                                                video = lastVideo,
+                                                formatTime = viewModel::formatDuration,
+                                                visible = true,
+                                                onResume = { resumeLastVideo() },
+                                                resumeTick = resumeTick,
+                                                modifier = Modifier.fillMaxWidth())
+                                          }
+                                        }
+                                        itemsIndexed(
+                                            items = displayedVideos, key = { _, video -> video.id }) {
+                                          index,
+                                          video ->
+                                        val isSelected = selection.isSelected(video.path)
+                                        val watchedMs = remember(video.path, resumeTick) {
+                                          prefs.getLong("resume_pos_${video.path}", 0L)
+                                        }
+                                        val progress = remember(video.duration, watchedMs) {
+                                          if (video.duration > 0L && watchedMs > 0L) {
+                                            (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
+                                          } else 0f
+                                        }
+                                        Box(modifier = Modifier.animateItem()) {
+                                          CustomVideoGridCard(
+                                              video = video,
+                                              duration = viewModel.formatDuration(video.duration),
+                                              isSelected = isSelected,
+                                              isFavorite = favoriteVideoPaths.contains(video.path),
+                                              watchedProgress = progress,
+                                              isNew = isVideoNew(video, nowMs, watchedMs),
+                                              onMoreClick = { actionMenuVideo = video },
+                                              onClick = {
+                                                if (inSelectionMode) {
+                                                  selection = selection.toggle(video.path)
+                                                } else {
+                                                  onVideoClick(displayedVideos, index)
+                                                }
+                                              },
+                                              onLongClick = {
+                                                selection = selection.toggle(video.path)
+                                              })
+                                        }
+                                      }
+                                    }
+                                }
+                              }
+                              HomeViewStyle.GRID_LARGE -> {
+                                LazyColumn(
+                                    state = videoLargeListState,
+                                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                                    contentPadding = PaddingValues(top = topContentInset + 6.dp, bottom = 130.dp)) {
+                                      if (lastVideo != null && activeFilter == HomeVideoFilter.ALL) {
+                                        item(key = "continue_watching") {
+                                          ContinueWatchingPill(
+                                              video = lastVideo,
+                                              formatTime = viewModel::formatDuration,
+                                              visible = true,
+                                              onResume = { resumeLastVideo() },
+                                              resumeTick = resumeTick,
+                                              modifier = Modifier.fillMaxWidth())
+                                        }
+                                      }
+                                      itemsIndexed(
+                                          items = displayedVideos, key = { _, video -> video.id }) {
+                                          index,
+                                          video ->
+                                        val isSelected = selection.isSelected(video.path)
+                                        val watchedMs = remember(video.path, resumeTick) {
+                                          prefs.getLong("resume_pos_${video.path}", 0L)
+                                        }
+                                        val progress = remember(video.duration, watchedMs) {
+                                          if (video.duration > 0L && watchedMs > 0L) {
+                                            (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
+                                          } else 0f
+                                        }
+                                        Box(modifier = Modifier.animateItem()) {
+                                          CustomVideoLargeCard(
+                                              video = video,
+                                              duration = viewModel.formatDuration(video.duration),
+                                              size = viewModel.formatSize(video.size),
+                                              isSelected = isSelected,
+                                              isFavorite = favoriteVideoPaths.contains(video.path),
+                                              watchedProgress = progress,
+                                              isNew = isVideoNew(video, nowMs, watchedMs),
+                                              onMoreClick = { actionMenuVideo = video },
+                                              onClick = {
+                                                if (inSelectionMode) {
+                                                  selection = selection.toggle(video.path)
+                                                } else {
+                                                  onVideoClick(displayedVideos, index)
+                                                }
+                                              },
+                                              onLongClick = {
+                                                selection = selection.toggle(video.path)
+                                              })
+                                        }
+                                      }
+                                    }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    HomeContentMode.FOLDER -> {
+                      if (isInsideFolder) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                          val lastPlayedIndex =
+                              remember(folderVideos, recentVideoPath) {
+                                folderVideos.indexOfFirst { it.path == recentVideoPath }
+                              }
+                          val folderLastVideo = folderVideos.getOrNull(lastPlayedIndex)
+
+                          if (folderVideos.isEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxSize().padding(top = topContentInset),
+                                contentAlignment = Alignment.Center) {
+                              Text(
+                                  text = stringResource(R.string.home_folder_empty),
+                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                  fontSize = 15.sp)
+                            }
+                          } else {
+                          Crossfade(
+                              targetState = currentViewStyle,
+                              animationSpec = tween(400),
+                              label = "folderVideoViewAnim") { style ->
+                                when (style) {
+                                  HomeViewStyle.LIST -> {
+                                    LazyColumn(
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        contentPadding = PaddingValues(top = topContentInset + 6.dp, bottom = 130.dp)) {
+                                          if (folderLastVideo != null) {
+                                            item(key = "folder_continue_watching") {
+                                              ContinueWatchingPill(
+                                                  video = folderLastVideo,
+                                                  formatTime = viewModel::formatDuration,
+                                                  visible = true,
+                                                  onResume = { onVideoClick(folderVideos, lastPlayedIndex) },
+                                                  resumeTick = resumeTick,
+                                                  modifier = Modifier.fillMaxWidth())
+                                            }
+                                          }
+                                          itemsIndexed(
+                                              items = folderVideos,
+                                              key = { _, video -> video.id }) { index, video ->
+                                            val watchedMs = remember(video.path, resumeTick) {
+                                              prefs.getLong("resume_pos_${video.path}", 0L)
+                                            }
+                                            val progress = remember(video.duration, watchedMs) {
+                                              if (video.duration > 0L && watchedMs > 0L) {
+                                                (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
+                                              } else 0f
+                                            }
+                                            Box(modifier = Modifier.animateItem()) {
+                                              PremiumVideoListCard(
+                                                  video = video,
+                                                  duration = viewModel.formatDuration(video.duration),
+                                                  size = viewModel.formatSize(video.size),
+                                                  resolution = viewModel.getResolutionLabel(video.width, video.height),
+                                                  isSelected = selection.isSelected(video.path),
+                                                  isFavorite = favoriteVideoPaths.contains(video.path),
+                                                  watchedProgress = progress,
+                                                  isNew = isVideoNew(video, nowMs, watchedMs),
+                                                  onMoreClick = { actionMenuVideo = video },
+                                                  onClick = {
+                                                    if (inSelectionMode) selection = selection.toggle(video.path)
+                                                    else onVideoClick(folderVideos, index)
+                                                  },
+                                                  onLongClick = { selection = selection.toggle(video.path) })
+                                            }
+                                          }
+                                        }
+                                  }
+                                  HomeViewStyle.GRID_MEDIUM -> {
+                                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                      val autoColumns =
+                                          (maxWidth / 170.dp).toInt().coerceIn(2, 12)
+                                      val gridColumns =
+                                          if (gridColumnsOverride == 0) autoColumns
+                                          else gridColumnsOverride.coerceIn(1, 12)
+                                      LazyVerticalGrid(
+                                          columns = GridCells.Fixed(gridColumns),
+                                          horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                          verticalArrangement = Arrangement.spacedBy(12.dp),
+                                          contentPadding = PaddingValues(top = topContentInset + 6.dp, bottom = 130.dp)) {
+                                            if (folderLastVideo != null) {
+                                              item(
+                                                  key = "folder_continue_watching",
+                                                  span = { GridItemSpan(maxLineSpan) }) {
+                                                ContinueWatchingPill(
+                                                    video = folderLastVideo,
+                                                    formatTime = viewModel::formatDuration,
+                                                    visible = true,
+                                                    onResume = { onVideoClick(folderVideos, lastPlayedIndex) },
+                                                    resumeTick = resumeTick,
+                                                    modifier = Modifier.fillMaxWidth())
+                                              }
+                                            }
+                                            itemsIndexed(
+                                                items = folderVideos,
+                                                key = { _, video -> video.id }) { index, video ->
+                                              val watchedMs = remember(video.path, resumeTick) {
+                                                prefs.getLong("resume_pos_${video.path}", 0L)
+                                              }
+                                              val progress = remember(video.duration, watchedMs) {
+                                                if (video.duration > 0L && watchedMs > 0L) {
+                                                  (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
+                                                } else 0f
+                                              }
+                                              CustomVideoGridCard(
+                                                  video = video,
+                                                  duration = viewModel.formatDuration(video.duration),
+                                                  isSelected = selection.isSelected(video.path),
+                                                  isFavorite = favoriteVideoPaths.contains(video.path),
+                                                  watchedProgress = progress,
+                                                  isNew = isVideoNew(video, nowMs, watchedMs),
+                                                  onMoreClick = { actionMenuVideo = video },
+                                                  onClick = {
+                                                    if (inSelectionMode) selection = selection.toggle(video.path)
+                                                    else onVideoClick(folderVideos, index)
+                                                  },
+                                                  onLongClick = { selection = selection.toggle(video.path) })
+                                            }
+                                          }
+                                    }
+                                  }
+                                  HomeViewStyle.GRID_LARGE -> {
+                                    LazyColumn(
+                                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                                        contentPadding = PaddingValues(top = topContentInset + 6.dp, bottom = 130.dp)) {
+                                          if (folderLastVideo != null) {
+                                            item(key = "folder_continue_watching") {
+                                              ContinueWatchingPill(
+                                                  video = folderLastVideo,
+                                                  formatTime = viewModel::formatDuration,
+                                                  visible = true,
+                                                  onResume = { onVideoClick(folderVideos, lastPlayedIndex) },
+                                                  resumeTick = resumeTick,
+                                                  modifier = Modifier.fillMaxWidth())
+                                            }
+                                          }
+                                          itemsIndexed(
+                                              items = folderVideos,
+                                              key = { _, video -> video.id }) { index, video ->
+                                            val watchedMs = remember(video.path, resumeTick) {
+                                              prefs.getLong("resume_pos_${video.path}", 0L)
+                                            }
+                                            val progress = remember(video.duration, watchedMs) {
+                                              if (video.duration > 0L && watchedMs > 0L) {
+                                                (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
+                                              } else 0f
+                                            }
+                                            CustomVideoLargeCard(
+                                                video = video,
+                                                duration = viewModel.formatDuration(video.duration),
+                                                size = viewModel.formatSize(video.size),
+                                                isSelected = selection.isSelected(video.path),
+                                                isFavorite = favoriteVideoPaths.contains(video.path),
+                                                watchedProgress = progress,
+                                                isNew = isVideoNew(video, nowMs, watchedMs),
+                                                onMoreClick = { actionMenuVideo = video },
+                                                onClick = {
+                                                  if (inSelectionMode) selection = selection.toggle(video.path)
+                                                  else onVideoClick(folderVideos, index)
+                                                },
+                                                onLongClick = { selection = selection.toggle(video.path) })
+                                          }
+                                        }
+                                  }
+                                }
+                              }
+                        }
+                        }
+                      } else {
+                        Crossfade(
+                            targetState = currentViewStyle,
+                            animationSpec = tween(400),
+                            label = "folderViewAnim") { style ->
+                              when (style) {
+                                HomeViewStyle.LIST -> {
+                                  LazyColumn(
+                                      verticalArrangement = Arrangement.spacedBy(10.dp),
+                                      contentPadding = PaddingValues(top = topContentInset + 6.dp, bottom = 130.dp)) {
+                                        itemsIndexed(
+                                            items = folders,
+                                            key = { _, folder -> folder.path }) { _, folder ->
+                                          Box(modifier = Modifier.animateItem()) {
+                                            HomeFolderListCard(
+                                                folder = folder,
+                                                onClick = { selection = selection.clear(); viewModel.openFolder(folder.path) })
+                                          }
+                                        }
+                                      }
+                                }
+                                HomeViewStyle.GRID_MEDIUM -> {
+                                  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                    val autoColumns =
+                                        (maxWidth / 170.dp).toInt().coerceIn(2, 12)
+                                    val gridColumns =
+                                        if (gridColumnsOverride == 0) autoColumns
+                                        else gridColumnsOverride.coerceIn(1, 12)
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Fixed(gridColumns),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        contentPadding = PaddingValues(top = topContentInset + 6.dp, bottom = 130.dp)) {
+                                          itemsIndexed(
+                                              items = folders,
+                                              key = { _, folder -> folder.path }) { _, folder ->
+                                            HomeFolderGridCard(
+                                                folder = folder,
+                                                onClick = { selection = selection.clear(); viewModel.openFolder(folder.path) })
+                                          }
+                                        }
+                                  }
+                                }
+                                HomeViewStyle.GRID_LARGE -> {
+                                  LazyColumn(
+                                      verticalArrangement = Arrangement.spacedBy(16.dp),
+                                      contentPadding = PaddingValues(top = topContentInset + 6.dp, bottom = 130.dp)) {
+                                        itemsIndexed(
+                                            items = folders,
+                                            key = { _, folder -> folder.path }) { _, folder ->
+                                          HomeFolderLargeCard(
+                                              folder = folder,
+                                              onClick = { selection = selection.clear(); viewModel.openFolder(folder.path) })
+                                        }
+                                      }
+                                }
+                              }
+                            }
+                      }
+                    }
+
+                    HomeContentMode.FAVORITES -> {
+                        VideoRecentContent(
+                            viewModel = viewModel,
+                            selection = selection,
+                            onSelectionChange = { selection = it },
+                            onPlayVideos = onVideoClick,
+                            onMoreClick = { actionMenuVideo = it },
+                            favoritePaths = favoriteVideoPaths,
+                            resumeTick = resumeTick,
+                            topContentPadding = topContentInset + 6.dp)
+                    }
+                    HomeContentMode.PLAYLISTS -> {
+                        VideoPlaylistsContent(
+                            viewModel = viewModel,
+                            selection = selection,
+                            onSelectionChange = { selection = it },
+                            onPlayVideos = onVideoClick,
+                            onDeleteRequest = { performDeleteRequest(it) },
+                            topContentPadding = topContentInset + 6.dp)
+                    }
+                  }
+                }
+          }
+          }
+        }
+      }
+    }
+
+    // Layer 2: Floating Transparent Liquid Glass Header Overlay
+    if (openedVideoPlaylist == null) {
+      Box(
+          modifier = Modifier
+              .align(Alignment.TopCenter)
+              .fillMaxWidth()
+              .zIndex(2f)) {
+        GlassTopScrim(
+            modifier = Modifier.matchParentSize(),
+            backgroundColor = colors.background)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+          Column(
+              modifier = Modifier
+                  .fillMaxWidth()
+                  .widthIn(max = 1100.dp)
+                  .statusBarsPadding()
+                  .onSizeChanged { headerHeightPx = it.height }
+                  .padding(horizontal = 16.dp)) {
       if (inSelectionMode) {
         val visibleVideosForSelection = if (isInsideFolder) folderVideos else displayedVideos
         val visibleTotalForSelection = visibleVideosForSelection.size
@@ -664,12 +1210,19 @@ fun HomeScreen(
             modifier =
                 Modifier.fillMaxWidth()
                     .padding(vertical = 6.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
-                    .border(
-                        width = 0.8.dp,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                        shape = RoundedCornerShape(16.dp))
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = RoundedCornerShape(22.dp),
+                        ambientColor = Color.Black.copy(alpha = if (isDark) 0.26f else 0.08f),
+                        spotColor = Color.Black.copy(alpha = if (isDark) 0.42f else 0.16f))
+                    .clip(RoundedCornerShape(22.dp))
+                    .glassSurfaceBackdrop(
+                        backdrop = contentBackdrop,
+                        isDark = isDark,
+                        fallbackColor = colors.surfaceContainer,
+                        cornerRadius = 22.dp,
+                        blurRadius = 22.dp,
+                        stroke = if (isDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight)
                     .padding(horizontal = 6.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
@@ -904,8 +1457,88 @@ fun HomeScreen(
               }
             }
       } else {
-        if (!isInsideFolder && openedVideoPlaylist == null) {
+
+        if (isInsideFolder) {
+          val folderName: String =
+              folders.firstOrNull { it.path == currentFolderPath }?.name ?: stringResource(R.string.home_folder_fallback)
+          val folderTotalSize = remember(folderVideos) { folderVideos.sumOf { it.size } }
+          val iconTint = if (isDark) Color.White.copy(alpha = 0.92f) else colors.onSurface
+          Row(
+              modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp),
+              verticalAlignment = Alignment.CenterVertically) {
+            GlassCircleButton(
+                backdrop = contentBackdrop,
+                onClick = { selection = selection.clear(); viewModel.closeFolder() },
+                contentDescription = "Back",
+                size = 38.dp) {
+              Icon(
+                  imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_arrow_left),
+                  contentDescription = null,
+                  tint = iconTint,
+                  modifier = Modifier.size(20.dp))
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                  text = folderName,
+                  color = colors.onBackground,
+                  fontSize = 18.sp,
+                  fontWeight = FontWeight.Bold,
+                  letterSpacing = (-0.2).sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis)
+              Text(
+                  text = stringResource(
+                      R.string.home_meta_format,
+                      pluralStringResource(R.plurals.home_videos_count, folderVideos.size, folderVideos.size),
+                      viewModel.formatSize(folderTotalSize)),
+                  color = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                  fontSize = 12.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            GlassActionGroupPill(backdrop = contentBackdrop) {
+              if (folderVideos.isNotEmpty()) {
+                IconButton(
+                    onClick = {
+                      val shuffled = folderVideos.shuffled()
+                      onVideoClick(shuffled, 0)
+                    },
+                    modifier = Modifier.size(36.dp)) {
+                  Icon(
+                      painter = painterResource(id = R.drawable.ic_tabler_arrows_shuffle),
+                      contentDescription = stringResource(R.string.home_shuffle),
+                      tint = iconTint,
+                      modifier = Modifier.size(19.dp))
+                }
+              }
+              IconButton(
+                  onClick = { showSortViewSheet = true },
+                  modifier = Modifier.size(36.dp)) {
+                Icon(
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_adjustments),
+                    contentDescription = "Sort & View Options",
+                    tint = iconTint,
+                    modifier = Modifier.size(19.dp))
+              }
+              IconButton(
+                  onClick = {
+                    folderSearchPath = currentFolderPath
+                    isVideoSearchOpen = true
+                  },
+                  modifier = Modifier.size(36.dp)) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_tabler_search),
+                    contentDescription = "Search in folder",
+                    tint = iconTint,
+                    modifier = Modifier.size(19.dp))
+              }
+            }
+          }
+        } else {
         val totalVideoSize = remember(videos) { videos.sumOf { it.size } }
+        val iconTint = if (isDark) Color.White.copy(alpha = 0.92f) else colors.onSurface
         val headerSubtitle = when (currentContentMode) {
           HomeContentMode.VIDEO -> if (videos.isNotEmpty()) {
             stringResource(
@@ -925,180 +1558,207 @@ fun HomeScreen(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = when (currentContentMode) {
-                      HomeContentMode.VIDEO -> stringResource(R.string.home_title_videos)
-                      HomeContentMode.FOLDER -> stringResource(R.string.home_title_folders)
-                      HomeContentMode.FAVORITES -> stringResource(R.string.home_title_recent)
-                      HomeContentMode.PLAYLISTS -> stringResource(R.string.home_title_playlists)
-                    },
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-                if (headerSubtitle != null) {
-                  Text(
-                      text = headerSubtitle,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      fontSize = 12.sp,
-                      fontWeight = FontWeight.Medium,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis)
-                }
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = when (currentContentMode) {
+                  HomeContentMode.VIDEO -> stringResource(R.string.home_title_videos)
+                  HomeContentMode.FOLDER -> stringResource(R.string.home_title_folders)
+                  HomeContentMode.FAVORITES -> stringResource(R.string.home_title_recent)
+                  HomeContentMode.PLAYLISTS -> stringResource(R.string.home_title_playlists)
+                },
+                color = colors.onBackground,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            if (headerSubtitle != null) {
+              Text(
+                  text = headerSubtitle,
+                  color = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Medium,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis)
+            }
+          }
+
+          Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassActionGroupPill(backdrop = contentBackdrop) {
+              IconButton(
+                  onClick = {
+                    if (currentContentMode == HomeContentMode.PLAYLISTS) {
+                      isPlaylistSearchOpen = true
+                    } else {
+                      folderSearchPath = null
+                      isVideoSearchOpen = true
+                    }
+                  },
+                  modifier = Modifier.size(36.dp)) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_tabler_search),
+                    contentDescription = "Search",
+                    tint = iconTint,
+                    modifier = Modifier.size(19.dp))
               }
 
-              Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                IconButton(
-                    onClick = {
-                      if (currentContentMode == HomeContentMode.PLAYLISTS) {
-                        isPlaylistSearchOpen = true
-                      } else {
-                        folderSearchPath = null
-                        isVideoSearchOpen = true
-                      }
-                    },
-                    modifier = Modifier.size(40.dp)) {
-                  Icon(
-                      painter = painterResource(id = R.drawable.ic_tabler_search),
-                      contentDescription = "Search",
-                      tint = MaterialTheme.colorScheme.onBackground,
-                      modifier = Modifier.size(22.dp))
-                }
+              IconButton(
+                  onClick = { showSortViewSheet = true },
+                  modifier = Modifier.size(36.dp)) {
+                Icon(
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_adjustments),
+                    contentDescription = "Sort & View Options",
+                    tint = iconTint,
+                    modifier = Modifier.size(19.dp))
+              }
 
-                IconButton(
-                    onClick = { showSortViewSheet = true },
-                    modifier = Modifier.size(40.dp)) {
-                  Icon(
-                      imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_adjustments),
-                      contentDescription = "Sort & View Options",
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(22.dp))
-                }
-
-                IconButton(
-                    onClick = { showTelegramSheet = true },
-                    modifier = Modifier.size(40.dp)) {
-                      Icon(
-                          painter = painterResource(id = R.drawable.ic_tabler_brand_telegram),
-                          contentDescription = "Join VidMax on Telegram",
-                          tint = MaterialTheme.colorScheme.primary,
-                          modifier = Modifier.size(22.dp))
-                    }
-
-                IconButton(onClick = onSettingsClick, modifier = Modifier.size(40.dp)) {
-                  Icon(
-                      imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_settings),
-                      contentDescription = "Settings",
-                      tint = MaterialTheme.colorScheme.onBackground,
-                      modifier = Modifier.size(22.dp))
-                }
+              IconButton(
+                  onClick = { showTelegramSheet = true },
+                  modifier = Modifier.size(36.dp)) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_tabler_brand_telegram),
+                    contentDescription = "Join VidMax on Telegram",
+                    tint = iconTint,
+                    modifier = Modifier.size(19.dp))
               }
             }
 
-        // 4-Segmented Button Area
+            GlassCircleButton(
+                backdrop = contentBackdrop,
+                onClick = onSettingsClick,
+                contentDescription = "Settings",
+                size = 40.dp) {
+              Icon(
+                  imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_settings),
+                  contentDescription = null,
+                  tint = iconTint,
+                  modifier = Modifier.size(20.dp))
+            }
+          }
+        }
+
+        // 4-Segmented Liquid Glass Capsule Switcher
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.Center
         ) {
-            BoxWithConstraints(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                        .padding(4.dp)) {
+          BoxWithConstraints(
+              modifier = Modifier
+                  .fillMaxWidth()
+                  .height(44.dp)
+                  .shadow(
+                      elevation = 8.dp,
+                      shape = CircleShape,
+                      ambientColor = Color.Black.copy(alpha = if (isDark) 0.24f else 0.08f),
+                      spotColor = Color.Black.copy(alpha = if (isDark) 0.36f else 0.14f))
+                  .clip(CircleShape)
+                  .glassCapsuleBackdrop(
+                      backdrop = contentBackdrop,
+                      isDark = isDark,
+                      fallbackColor = colors.surfaceContainer,
+                      blurRadius = 22.dp,
+                      stroke = if (isDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight)
+                  .padding(3.5.dp)) {
+            val segmentWidth = maxWidth / 4f
+            val indicatorOffset by animateDpAsState(
+                targetValue = when (currentContentMode) {
+                  HomeContentMode.VIDEO -> 0.dp
+                  HomeContentMode.FOLDER -> segmentWidth
+                  HomeContentMode.FAVORITES -> segmentWidth * 2
+                  HomeContentMode.PLAYLISTS -> segmentWidth * 3
+                },
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessLow
+                ),
+                label = "contentModeIndicator")
 
-                  val segmentWidth = maxWidth / 4f
-                  val indicatorOffset by
-                      animateDpAsState(
-                          targetValue =
-                              when (currentContentMode) {
-                                  HomeContentMode.VIDEO -> 0.dp
-                                  HomeContentMode.FOLDER -> segmentWidth
-                                  HomeContentMode.FAVORITES -> segmentWidth * 2
-                                  HomeContentMode.PLAYLISTS -> segmentWidth * 3
-                              },
-                          animationSpec = spring(
-                              dampingRatio = Spring.DampingRatioMediumBouncy,
-                              stiffness = Spring.StiffnessLow
-                          ),
-                          label = "contentModeIndicator")
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(
+                        if (isDark) Color.White.copy(alpha = 0.16f)
+                        else Color.White.copy(alpha = 0.80f))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = if (isDark) listOf(
+                                Color.White.copy(alpha = 0.12f),
+                                Color.Transparent,
+                                Color.White.copy(alpha = 0.04f))
+                            else listOf(
+                                Color.White.copy(alpha = 0.45f),
+                                Color.Transparent)))
+                    .glassEdgeRim(
+                        config = if (isDark) GlassEdgeStrokes.IndicatorDark else GlassEdgeStrokes.IndicatorLight,
+                        isDark = isDark))
 
-                  Box(
-                      modifier =
-                          Modifier.offset(x = indicatorOffset)
-                              .width(segmentWidth)
-                              .fillMaxHeight()
-                              .clip(RoundedCornerShape(50))
-                              .background(MaterialTheme.colorScheme.primary))
-
-                  Row(modifier = Modifier.fillMaxSize()) {
-                    HomeContentSegment(
-                        label = stringResource(R.string.home_segment_video),
-                        isActive = currentContentMode == HomeContentMode.VIDEO,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        onClick = {
-                          if (currentContentMode != HomeContentMode.VIDEO) {
-                            currentContentMode = HomeContentMode.VIDEO
-                            viewModel.closeFolder()
-                            selection = selection.clear()
-                            prefs.edit().putString("home_content_mode", HomeContentMode.VIDEO.name).apply()
-                          }
-                        }) { tint, scale ->
-                      Icon(painterResource(id = R.drawable.ic_video_library), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp).scale(scale))
+            Row(modifier = Modifier.fillMaxSize()) {
+              HomeContentSegment(
+                  label = stringResource(R.string.home_segment_video),
+                  isActive = currentContentMode == HomeContentMode.VIDEO,
+                  modifier = Modifier.weight(1f).fillMaxHeight(),
+                  onClick = {
+                    if (currentContentMode != HomeContentMode.VIDEO) {
+                      currentContentMode = HomeContentMode.VIDEO
+                      viewModel.closeFolder()
+                      selection = selection.clear()
+                      prefs.edit().putString("home_content_mode", HomeContentMode.VIDEO.name).apply()
                     }
-                    HomeContentSegment(
-                        label = stringResource(R.string.home_segment_folder),
-                        isActive = currentContentMode == HomeContentMode.FOLDER,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        onClick = {
-                          if (currentContentMode != HomeContentMode.FOLDER) {
-                            currentContentMode = HomeContentMode.FOLDER
-                            viewModel.closeFolder()
-                            selection = selection.clear()
-                            prefs.edit().putString("home_content_mode", HomeContentMode.FOLDER.name).apply()
-                          }
-                        }) { tint, scale ->
-                      Icon(painterResource(id = R.drawable.ic_tabler_folder), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp).scale(scale))
+                  }) { tint, scale ->
+                Icon(painterResource(id = R.drawable.ic_video_library), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
+              }
+              HomeContentSegment(
+                  label = stringResource(R.string.home_segment_folder),
+                  isActive = currentContentMode == HomeContentMode.FOLDER,
+                  modifier = Modifier.weight(1f).fillMaxHeight(),
+                  onClick = {
+                    if (currentContentMode != HomeContentMode.FOLDER) {
+                      currentContentMode = HomeContentMode.FOLDER
+                      viewModel.closeFolder()
+                      selection = selection.clear()
+                      prefs.edit().putString("home_content_mode", HomeContentMode.FOLDER.name).apply()
                     }
-                    HomeContentSegment(
-                        label = stringResource(R.string.home_segment_recent),
-                        isActive = currentContentMode == HomeContentMode.FAVORITES,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        onClick = {
-                          if (currentContentMode != HomeContentMode.FAVORITES) {
-                            currentContentMode = HomeContentMode.FAVORITES
-                            viewModel.closeFolder()
-                            selection = selection.clear()
-                            prefs.edit().putString("home_content_mode", HomeContentMode.FAVORITES.name).apply()
-                          }
-                        }) { tint, scale ->
-                      Icon(ImageVector.vectorResource(R.drawable.ic_tabler_history), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp).scale(scale))
+                  }) { tint, scale ->
+                Icon(painterResource(id = R.drawable.ic_tabler_folder), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
+              }
+              HomeContentSegment(
+                  label = stringResource(R.string.home_segment_recent),
+                  isActive = currentContentMode == HomeContentMode.FAVORITES,
+                  modifier = Modifier.weight(1f).fillMaxHeight(),
+                  onClick = {
+                    if (currentContentMode != HomeContentMode.FAVORITES) {
+                      currentContentMode = HomeContentMode.FAVORITES
+                      viewModel.closeFolder()
+                      selection = selection.clear()
+                      prefs.edit().putString("home_content_mode", HomeContentMode.FAVORITES.name).apply()
                     }
-                    HomeContentSegment(
-                        label = stringResource(R.string.home_segment_playlists),
-                        isActive = currentContentMode == HomeContentMode.PLAYLISTS,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        onClick = {
-                          if (currentContentMode != HomeContentMode.PLAYLISTS) {
-                            currentContentMode = HomeContentMode.PLAYLISTS
-                            viewModel.closeFolder()
-                            selection = selection.clear()
-                            prefs.edit().putString("home_content_mode", HomeContentMode.PLAYLISTS.name).apply()
-                          }
-                        }) { tint, scale ->
-                      Icon(painterResource(id = R.drawable.ic_playlists_tab), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp).scale(scale))
+                  }) { tint, scale ->
+                Icon(ImageVector.vectorResource(R.drawable.ic_tabler_history), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
+              }
+              HomeContentSegment(
+                  label = stringResource(R.string.home_segment_playlists),
+                  isActive = currentContentMode == HomeContentMode.PLAYLISTS,
+                  modifier = Modifier.weight(1f).fillMaxHeight(),
+                  onClick = {
+                    if (currentContentMode != HomeContentMode.PLAYLISTS) {
+                      currentContentMode = HomeContentMode.PLAYLISTS
+                      viewModel.closeFolder()
+                      selection = selection.clear()
+                      prefs.edit().putString("home_content_mode", HomeContentMode.PLAYLISTS.name).apply()
                     }
-                  }
-                }
+                  }) { tint, scale ->
+                Icon(painterResource(id = R.drawable.ic_playlists_tab), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp).scale(scale))
+              }
+            }
+          }
         }
 
         // Quick Smart Filter & Shuffle Bar — hidden by default; pull down at top to reveal
@@ -1139,7 +1799,14 @@ fun HomeScreen(
               Row(
                   modifier = Modifier
                       .clip(RoundedCornerShape(50))
-                      .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f))
+                      .background(
+                          if (isDark) Color.White.copy(alpha = 0.09f)
+                          else colors.surfaceContainerHigh)
+                      .border(
+                          width = 0.7.dp,
+                          color = if (isDark) Color.White.copy(alpha = 0.16f)
+                          else colors.outlineVariant.copy(alpha = 0.30f),
+                          shape = RoundedCornerShape(50))
                       .clickable {
                         val queue = displayedVideos.ifEmpty { videos }.shuffled()
                         if (queue.isNotEmpty()) onVideoClick(queue, 0)
@@ -1150,11 +1817,11 @@ fun HomeScreen(
                 Icon(
                     painter = painterResource(id = R.drawable.ic_tabler_arrows_shuffle),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = if (isDark) Color.White.copy(alpha = 0.92f) else colors.onSurface,
                     modifier = Modifier.size(14.dp))
                 Text(
                     text = stringResource(R.string.home_shuffle),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = if (isDark) Color.White.copy(alpha = 0.92f) else colors.onSurface,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1)
@@ -1166,22 +1833,30 @@ fun HomeScreen(
                   modifier = Modifier
                       .clip(RoundedCornerShape(50))
                       .background(
-                          if (selected) MaterialTheme.colorScheme.primary
-                          else MaterialTheme.colorScheme.surfaceContainer)
+                          if (selected) {
+                            if (isDark) Color.White else colors.onSurface
+                          } else {
+                            if (isDark) Color.White.copy(alpha = 0.09f)
+                            else colors.surfaceContainer
+                          })
                       .border(
-                          width = 0.8.dp,
-                          color = if (selected) MaterialTheme.colorScheme.primary
-                          else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                          width = 0.7.dp,
+                          color = if (selected) Color.Transparent
+                          else if (isDark) Color.White.copy(alpha = 0.16f)
+                          else colors.outlineVariant.copy(alpha = 0.30f),
                           shape = RoundedCornerShape(50))
                       .clickable { activeFilter = filter }
                       .padding(horizontal = 12.dp, vertical = 7.dp),
                   verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = label,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (selected) {
+                      if (isDark) Color(0xFF0E0E12) else colors.surface
+                    } else {
+                      if (isDark) Color.White.copy(alpha = 0.80f) else colors.onSurfaceVariant
+                    },
                     fontSize = 12.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1)
               }
             }
@@ -1189,524 +1864,8 @@ fun HomeScreen(
         }
         }
       }
-
-      Spacer(modifier = Modifier.height(4.dp))
-
-      PullToRefreshBox(
-          isRefreshing = isRefreshing,
-          onRefresh = { viewModel.refreshVideos() },
-          state = pullToRefreshState,
-          indicator = {
-            PullToRefreshDefaults.LoadingIndicator(
-                state = pullToRefreshState,
-                isRefreshing = isRefreshing,
-                modifier = Modifier.align(Alignment.TopCenter))
-          },
-          modifier = Modifier.fillMaxWidth().weight(1f)) {
-        Crossfade(targetState = isLoading, animationSpec = tween(400), label = "loadingAnim") {
-            loading ->
-        when {
-          loading -> {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-              LoadingIndicator(
-                  modifier = Modifier.size(48.dp),
-                  color = MaterialTheme.colorScheme.primary)
-            }
           }
-          !hasPermission -> {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-              Text(
-                  text = stringResource(R.string.home_storage_permission),
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  fontSize = 15.sp,
-                  lineHeight = 22.sp,
-                  textAlign = TextAlign.Center)
-            }
-          }
-          videos.isEmpty() && !(currentContentMode == HomeContentMode.FOLDER && folders.isNotEmpty()) -> {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-              EmptyState(
-                  icon = ImageVector.vectorResource(R.drawable.ic_tabler_folder),
-                  title =
-                      if (libraryError != null) libraryError!!
-                      else if (searchQuery.isNotEmpty()) stringResource(R.string.home_no_videos_match, searchQuery)
-                      else stringResource(R.string.home_no_videos_found),
-                  subtitle = stringResource(R.string.home_storage_permission),
-                  actionLabel = if (libraryError != null && hasPermission) stringResource(R.string.home_retry) else null,
-                  onAction = if (libraryError != null && hasPermission) { { viewModel.refreshVideos() } } else null)
-            }
-          }
-          else -> {
-            Crossfade(
-                targetState = currentContentMode,
-                animationSpec = tween(400),
-                label = "homeContentAnim") { mode ->
-                  when (mode) {
-                    HomeContentMode.VIDEO -> {
-                      Column(modifier = Modifier.fillMaxSize().nestedScroll(quickFilterNestedScroll)) {
-                        val lastPlayedVideoIndex =
-                            remember(videos, recentVideoPath) {
-                              videos.indexOfFirst { it.path == recentVideoPath }
-                            }
-                        val lastVideo = videos.getOrNull(lastPlayedVideoIndex)
-                        if (lastVideo != null) {
-                          ContinueWatchingPill(
-                              video = lastVideo,
-                              formatTime = viewModel::formatDuration,
-                              visible = lastPlayedVideoIndex >= 0 && videoListAtTop && activeFilter == HomeVideoFilter.ALL,
-                              onResume = { resumeLastVideo() },
-                              resumeTick = resumeTick,
-                              modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
-                        }
-                        if (displayedVideos.isEmpty() && activeFilter != HomeVideoFilter.ALL) {
-                          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            EmptyState(
-                                icon = ImageVector.vectorResource(R.drawable.ic_tabler_adjustments),
-                                title = stringResource(R.string.home_filter_empty_title),
-                                subtitle = stringResource(R.string.home_filter_empty_subtitle),
-                                actionLabel = stringResource(R.string.home_filter_show_all),
-                                onAction = { activeFilter = HomeVideoFilter.ALL })
-                          }
-                        } else {
-                      Crossfade(
-                          targetState = currentViewStyle,
-                          animationSpec = tween(400),
-                          modifier = Modifier.weight(1f),
-                          label = "videoViewAnim") { style ->
-                            when (style) {
-                              HomeViewStyle.LIST -> {
-                                LazyColumn(
-                                    state = videoListState,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
-                                      itemsIndexed(
-                                          items = displayedVideos, key = { _, video -> video.id }) {
-                                          index,
-                                          video ->
-                                        val isSelected = selection.isSelected(video.path)
-                                        val watchedMs = remember(video.path, resumeTick) {
-                                          prefs.getLong("resume_pos_${video.path}", 0L)
-                                        }
-                                        val progress = remember(video.duration, watchedMs) {
-                                          if (video.duration > 0L && watchedMs > 0L) {
-                                            (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
-                                          } else 0f
-                                        }
-                                        Box(modifier = Modifier.animateItem()) {
-                                          PremiumVideoListCard(
-                                              video = video,
-                                              duration = viewModel.formatDuration(video.duration),
-                                              size = viewModel.formatSize(video.size),
-                                              resolution = viewModel.getResolutionLabel(video.width, video.height),
-                                              isSelected = isSelected,
-                                              isFavorite = favoriteVideoPaths.contains(video.path),
-                                              watchedProgress = progress,
-                                              isNew = isVideoNew(video, nowMs, watchedMs),
-                                              onMoreClick = { actionMenuVideo = video },
-                                              onClick = {
-                                                if (inSelectionMode) {
-                                                  selection = selection.toggle(video.path)
-                                                } else {
-                                                  onVideoClick(displayedVideos, index)
-                                                }
-                                              },
-                                              onLongClick = {
-                                                selection = selection.toggle(video.path)
-                                              })
-                                        }
-                                      }
-                                    }
-                              }
-                              HomeViewStyle.GRID_MEDIUM -> {
-                                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                                  val autoColumns =
-                                      (maxWidth / 170.dp).toInt().coerceIn(2, 12)
-                                  val gridColumns =
-                                      if (gridColumnsOverride == 0) autoColumns
-                                      else gridColumnsOverride.coerceIn(1, 12)
-                                  LazyVerticalGrid(
-                                      state = videoGridState,
-                                      columns = GridCells.Fixed(gridColumns),
-                                      horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                      verticalArrangement = Arrangement.spacedBy(12.dp),
-                                      contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
-                                        itemsIndexed(
-                                            items = displayedVideos, key = { _, video -> video.id }) {
-                                          index,
-                                          video ->
-                                        val isSelected = selection.isSelected(video.path)
-                                        val watchedMs = remember(video.path, resumeTick) {
-                                          prefs.getLong("resume_pos_${video.path}", 0L)
-                                        }
-                                        val progress = remember(video.duration, watchedMs) {
-                                          if (video.duration > 0L && watchedMs > 0L) {
-                                            (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
-                                          } else 0f
-                                        }
-                                        Box(modifier = Modifier.animateItem()) {
-                                          CustomVideoGridCard(
-                                              video = video,
-                                              duration = viewModel.formatDuration(video.duration),
-                                              isSelected = isSelected,
-                                              isFavorite = favoriteVideoPaths.contains(video.path),
-                                              watchedProgress = progress,
-                                              isNew = isVideoNew(video, nowMs, watchedMs),
-                                              onMoreClick = { actionMenuVideo = video },
-                                              onClick = {
-                                                if (inSelectionMode) {
-                                                  selection = selection.toggle(video.path)
-                                                } else {
-                                                  onVideoClick(displayedVideos, index)
-                                                }
-                                              },
-                                              onLongClick = {
-                                                selection = selection.toggle(video.path)
-                                              })
-                                        }
-                                      }
-                                    }
-                                }
-                              }
-                              HomeViewStyle.GRID_LARGE -> {
-                                LazyColumn(
-                                    state = videoLargeListState,
-                                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                                    contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
-                                      itemsIndexed(
-                                          items = displayedVideos, key = { _, video -> video.id }) {
-                                          index,
-                                          video ->
-                                        val isSelected = selection.isSelected(video.path)
-                                        val watchedMs = remember(video.path, resumeTick) {
-                                          prefs.getLong("resume_pos_${video.path}", 0L)
-                                        }
-                                        val progress = remember(video.duration, watchedMs) {
-                                          if (video.duration > 0L && watchedMs > 0L) {
-                                            (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
-                                          } else 0f
-                                        }
-                                        Box(modifier = Modifier.animateItem()) {
-                                          CustomVideoLargeCard(
-                                              video = video,
-                                              duration = viewModel.formatDuration(video.duration),
-                                              size = viewModel.formatSize(video.size),
-                                              isSelected = isSelected,
-                                              isFavorite = favoriteVideoPaths.contains(video.path),
-                                              watchedProgress = progress,
-                                              isNew = isVideoNew(video, nowMs, watchedMs),
-                                              onMoreClick = { actionMenuVideo = video },
-                                              onClick = {
-                                                if (inSelectionMode) {
-                                                  selection = selection.toggle(video.path)
-                                                } else {
-                                                  onVideoClick(displayedVideos, index)
-                                                }
-                                              },
-                                              onLongClick = {
-                                                selection = selection.toggle(video.path)
-                                              })
-                                        }
-                                      }
-                                    }
-                              }
-                            }
-                          }
-                        }
-                      }
-                    }
-                    HomeContentMode.FOLDER -> {
-                      if (isInsideFolder) {
-                        val folderName: String =
-                            folders.firstOrNull { it.path == currentFolderPath }?.name ?: stringResource(R.string.home_folder_fallback)
-                        val folderTotalSize = remember(folderVideos) { folderVideos.sumOf { it.size } }
-                        Column(modifier = Modifier.fillMaxSize()) {
-                          Row(
-                              modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                              verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { selection = selection.clear(); viewModel.closeFolder() }) {
-                                  Icon(
-                                      imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_arrow_left),
-                                      contentDescription = "Back",
-                                      tint = MaterialTheme.colorScheme.primary)
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                  Text(
-                                      text = folderName,
-                                      color = MaterialTheme.colorScheme.onBackground,
-                                      fontSize = 16.sp,
-                                      fontWeight = FontWeight.Bold,
-                                      maxLines = 1,
-                                      overflow = TextOverflow.Ellipsis)
-                                  Text(
-                                      text = stringResource(
-                                          R.string.home_meta_format,
-                                          pluralStringResource(R.plurals.home_videos_count, folderVideos.size, folderVideos.size),
-                                          viewModel.formatSize(folderTotalSize)),
-                                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                      fontSize = 12.sp)
-                                }
-                                if (folderVideos.isNotEmpty()) {
-                                  IconButton(
-                                      onClick = {
-                                        val shuffled = folderVideos.shuffled()
-                                        onVideoClick(shuffled, 0)
-                                      },
-                                      modifier = Modifier.size(40.dp)) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_tabler_arrows_shuffle),
-                                        contentDescription = stringResource(R.string.home_shuffle),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp))
-                                  }
-                                }
-                                IconButton(
-                                    onClick = { showSortViewSheet = true },
-                                    modifier = Modifier.size(40.dp)) {
-                                  Icon(
-                                      imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_adjustments),
-                                      contentDescription = "Sort & View Options",
-                                      tint = MaterialTheme.colorScheme.primary,
-                                      modifier = Modifier.size(21.dp))
-                                }
-                                IconButton(
-                                    onClick = {
-                                      folderSearchPath = currentFolderPath
-                                      isVideoSearchOpen = true
-                                    },
-                                    modifier = Modifier.size(40.dp)) {
-                                  Icon(
-                                      painter = painterResource(id = R.drawable.ic_tabler_search),
-                                      contentDescription = "Search in folder",
-                                      tint = MaterialTheme.colorScheme.primary,
-                                      modifier = Modifier.size(21.dp))
-                                }
-                              }
-
-                          val lastPlayedIndex =
-                              remember(folderVideos, recentVideoPath) {
-                                folderVideos.indexOfFirst { it.path == recentVideoPath }
-                              }
-                          if (lastPlayedIndex >= 0) {
-                            val lastVideo = folderVideos[lastPlayedIndex]
-                            ContinueWatchingPill(
-                                video = lastVideo,
-                                formatTime = viewModel::formatDuration,
-                                visible = true,
-                                onResume = { onVideoClick(folderVideos, lastPlayedIndex) },
-                                resumeTick = resumeTick,
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
-                          }
-
-                          if (folderVideos.isEmpty()) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center) {
-                              Text(
-                                  text = stringResource(R.string.home_folder_empty),
-                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                  fontSize = 15.sp)
-                            }
-                          } else {
-                          Crossfade(
-                              targetState = currentViewStyle,
-                              animationSpec = tween(400),
-                              label = "folderVideoViewAnim") { style ->
-                                when (style) {
-                                  HomeViewStyle.LIST -> {
-                                    LazyColumn(
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                                        contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
-                                          itemsIndexed(
-                                              items = folderVideos,
-                                              key = { _, video -> video.id }) { index, video ->
-                                            val watchedMs = remember(video.path, resumeTick) {
-                                              prefs.getLong("resume_pos_${video.path}", 0L)
-                                            }
-                                            val progress = remember(video.duration, watchedMs) {
-                                              if (video.duration > 0L && watchedMs > 0L) {
-                                                (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
-                                              } else 0f
-                                            }
-                                            Box(modifier = Modifier.animateItem()) {
-                                              PremiumVideoListCard(
-                                                  video = video,
-                                                  duration = viewModel.formatDuration(video.duration),
-                                                  size = viewModel.formatSize(video.size),
-                                                  resolution = viewModel.getResolutionLabel(video.width, video.height),
-                                                  isSelected = selection.isSelected(video.path),
-                                                  isFavorite = favoriteVideoPaths.contains(video.path),
-                                                  watchedProgress = progress,
-                                                  isNew = isVideoNew(video, nowMs, watchedMs),
-                                                  onMoreClick = { actionMenuVideo = video },
-                                                  onClick = {
-                                                    if (inSelectionMode) selection = selection.toggle(video.path)
-                                                    else onVideoClick(folderVideos, index)
-                                                  },
-                                                  onLongClick = { selection = selection.toggle(video.path) })
-                                            }
-                                          }
-                                        }
-                                  }
-                                  HomeViewStyle.GRID_MEDIUM -> {
-                                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                                      val autoColumns =
-                                          (maxWidth / 170.dp).toInt().coerceIn(2, 12)
-                                      val gridColumns =
-                                          if (gridColumnsOverride == 0) autoColumns
-                                          else gridColumnsOverride.coerceIn(1, 12)
-                                      LazyVerticalGrid(
-                                          columns = GridCells.Fixed(gridColumns),
-                                          horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                          verticalArrangement = Arrangement.spacedBy(12.dp),
-                                          contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
-                                            itemsIndexed(
-                                                items = folderVideos,
-                                                key = { _, video -> video.id }) { index, video ->
-                                              val watchedMs = remember(video.path, resumeTick) {
-                                                prefs.getLong("resume_pos_${video.path}", 0L)
-                                              }
-                                              val progress = remember(video.duration, watchedMs) {
-                                                if (video.duration > 0L && watchedMs > 0L) {
-                                                  (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
-                                                } else 0f
-                                              }
-                                              CustomVideoGridCard(
-                                                  video = video,
-                                                  duration = viewModel.formatDuration(video.duration),
-                                                  isSelected = selection.isSelected(video.path),
-                                                  isFavorite = favoriteVideoPaths.contains(video.path),
-                                                  watchedProgress = progress,
-                                                  isNew = isVideoNew(video, nowMs, watchedMs),
-                                                  onMoreClick = { actionMenuVideo = video },
-                                                  onClick = {
-                                                    if (inSelectionMode) selection = selection.toggle(video.path)
-                                                    else onVideoClick(folderVideos, index)
-                                                  },
-                                                  onLongClick = { selection = selection.toggle(video.path) })
-                                            }
-                                          }
-                                    }
-                                  }
-                                  HomeViewStyle.GRID_LARGE -> {
-                                    LazyColumn(
-                                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                                        contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
-                                          itemsIndexed(
-                                              items = folderVideos,
-                                              key = { _, video -> video.id }) { index, video ->
-                                            val watchedMs = remember(video.path, resumeTick) {
-                                              prefs.getLong("resume_pos_${video.path}", 0L)
-                                            }
-                                            val progress = remember(video.duration, watchedMs) {
-                                              if (video.duration > 0L && watchedMs > 0L) {
-                                                (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
-                                              } else 0f
-                                            }
-                                            CustomVideoLargeCard(
-                                                video = video,
-                                                duration = viewModel.formatDuration(video.duration),
-                                                size = viewModel.formatSize(video.size),
-                                                isSelected = selection.isSelected(video.path),
-                                                isFavorite = favoriteVideoPaths.contains(video.path),
-                                                watchedProgress = progress,
-                                                isNew = isVideoNew(video, nowMs, watchedMs),
-                                                onMoreClick = { actionMenuVideo = video },
-                                                onClick = {
-                                                  if (inSelectionMode) selection = selection.toggle(video.path)
-                                                  else onVideoClick(folderVideos, index)
-                                                },
-                                                onLongClick = { selection = selection.toggle(video.path) })
-                                          }
-                                        }
-                                  }
-                                }
-                              }
-                        }
-                        }
-                      } else {
-                        Crossfade(
-                            targetState = currentViewStyle,
-                            animationSpec = tween(400),
-                            label = "folderViewAnim") { style ->
-                              when (style) {
-                                HomeViewStyle.LIST -> {
-                                  LazyColumn(
-                                      verticalArrangement = Arrangement.spacedBy(10.dp),
-                                      contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
-                                        itemsIndexed(
-                                            items = folders,
-                                            key = { _, folder -> folder.path }) { _, folder ->
-                                          Box(modifier = Modifier.animateItem()) {
-                                            HomeFolderListCard(
-                                                folder = folder,
-                                                onClick = { selection = selection.clear(); viewModel.openFolder(folder.path) })
-                                          }
-                                        }
-                                      }
-                                }
-                                HomeViewStyle.GRID_MEDIUM -> {
-                                  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                                    val autoColumns =
-                                        (maxWidth / 170.dp).toInt().coerceIn(2, 12)
-                                    val gridColumns =
-                                        if (gridColumnsOverride == 0) autoColumns
-                                        else gridColumnsOverride.coerceIn(1, 12)
-                                    LazyVerticalGrid(
-                                        columns = GridCells.Fixed(gridColumns),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                                        contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
-                                          itemsIndexed(
-                                              items = folders,
-                                              key = { _, folder -> folder.path }) { _, folder ->
-                                            HomeFolderGridCard(
-                                                folder = folder,
-                                                onClick = { selection = selection.clear(); viewModel.openFolder(folder.path) })
-                                          }
-                                        }
-                                  }
-                                }
-                                HomeViewStyle.GRID_LARGE -> {
-                                  LazyColumn(
-                                      verticalArrangement = Arrangement.spacedBy(16.dp),
-                                      contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp)) {
-                                        itemsIndexed(
-                                            items = folders,
-                                            key = { _, folder -> folder.path }) { _, folder ->
-                                          HomeFolderLargeCard(
-                                              folder = folder,
-                                              onClick = { selection = selection.clear(); viewModel.openFolder(folder.path) })
-                                        }
-                                      }
-                                }
-                              }
-                            }
-                      }
-                    }
-
-                    HomeContentMode.FAVORITES -> {
-                        VideoRecentContent(
-                            viewModel = viewModel,
-                            selection = selection,
-                            onSelectionChange = { selection = it },
-                            onPlayVideos = onVideoClick,
-                            onMoreClick = { actionMenuVideo = it },
-                            favoritePaths = favoriteVideoPaths,
-                            resumeTick = resumeTick)
-                    }
-                    HomeContentMode.PLAYLISTS -> {
-                        VideoPlaylistsContent(
-                            viewModel = viewModel,
-                            selection = selection,
-                            onSelectionChange = { selection = it },
-                            onPlayVideos = onVideoClick,
-                            onDeleteRequest = { performDeleteRequest(it) })
-                    }
-                  }
-                }
-          }
-          }
+          Spacer(modifier = Modifier.height(14.dp))
         }
       }
     }
@@ -1735,6 +1894,7 @@ fun HomeScreen(
           if (selectedVideos.isNotEmpty()) vaultHideTargets = selectedVideos
         },
         onDeleteClick = { showDeleteConfirmDialog = true },
+        backdrop = contentBackdrop,
         modifier = Modifier.align(Alignment.BottomCenter)
             .navigationBarsPadding()
             .padding(bottom = 92.dp))
@@ -1940,14 +2100,17 @@ private fun ContinueWatchingPill(
     Box(
         modifier =
             Modifier.fillMaxWidth()
-                .height(92.dp)
+                .height(90.dp)
                 .scale(pressScale)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(
-                    width = 0.8.dp,
-                    color = Color.White.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(22.dp))
+                    width = 0.75.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.22f),
+                            Color.White.copy(alpha = 0.05f))),
+                    shape = RoundedCornerShape(20.dp))
                 .clickable(
                     interactionSource = interaction, indication = null, onClick = onResume),
         contentAlignment = Alignment.Center) {
@@ -1965,18 +2128,18 @@ private fun ContinueWatchingPill(
                       .background(
                           Brush.verticalGradient(
                               listOf(
-                                  Color.Black.copy(alpha = 0.4f),
-                                  Color.Black.copy(alpha = 0.82f)))))
+                                  Color.Black.copy(alpha = 0.36f),
+                                  Color.Black.copy(alpha = 0.80f)))))
 
           Row(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
               verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(width = 66.dp, height = 46.dp)
+                        .size(width = 68.dp, height = 46.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color.Black.copy(alpha = 0.4f))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
+                        .border(0.6.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center) {
                   GlideImage(
                       model = File(video.path),
@@ -2034,28 +2197,28 @@ private fun ContinueWatchingPill(
                 Button(
                     onClick = onResume,
                     shape = RoundedCornerShape(50),
-                    modifier = Modifier.height(36.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    modifier = Modifier.height(34.dp),
+                    contentPadding = PaddingValues(horizontal = 13.dp),
                     colors =
                         ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
+                            containerColor = Color.White.copy(alpha = 0.94f),
+                            contentColor = Color(0xFF0E0E12))) {
+                      Icon(
+                          imageVector = Icons.Rounded.PlayArrow,
+                          contentDescription = null,
+                          modifier = Modifier.size(15.dp))
+                      Spacer(modifier = Modifier.width(3.dp))
                       Text(
                           text = stringResource(R.string.home_resume),
                           fontSize = 12.sp,
-                          fontWeight = FontWeight.Bold)
-                      Spacer(modifier = Modifier.width(2.dp))
-                      Icon(
-                          imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_chevron_right),
-                          contentDescription = null,
-                          modifier = Modifier.size(15.dp))
+                          fontWeight = FontWeight.SemiBold)
                     }
               }
 
           LinearProgressIndicator(
               progress = { progress },
-              modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.5.dp),
-              color = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.5.dp),
+              color = Color.White.copy(alpha = 0.90f),
               trackColor = Color.White.copy(alpha = 0.16f),
               strokeCap = StrokeCap.Square)
         }
@@ -2094,6 +2257,7 @@ fun PremiumVideoListCard(
     isNew: Boolean = false,
     onMoreClick: (() -> Unit)? = null
 ) {
+  val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
   val folderName = File(video.path).parentFile?.name ?: stringResource(R.string.home_unknown_folder)
   val (resBg, resFg) = resolutionBadgeColors(
       resolution = resolution,
@@ -2105,21 +2269,27 @@ fun PremiumVideoListCard(
           Modifier.fillMaxWidth()
               .clip(RoundedCornerShape(16.dp))
               .background(
-                  if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                  else MaterialTheme.colorScheme.surfaceContainer)
+                  if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
+                  else if (isDark) Color.White.copy(alpha = 0.045f)
+                  else MaterialTheme.colorScheme.surfaceContainerLow)
               .border(
-                  width = if (isSelected) 1.5.dp else 0.8.dp,
+                  width = if (isSelected) 1.5.dp else 0.6.dp,
                   color = if (isSelected) MaterialTheme.colorScheme.primary
-                  else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                  else if (isDark) Color.White.copy(alpha = 0.08f)
+                  else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
                   shape = RoundedCornerShape(16.dp))
               .combinedClickable(onClick = onClick, onLongClick = onLongClick)
               .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = if (onMoreClick != null && !isSelected) 4.dp else 10.dp),
       verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier =
-                Modifier.size(width = 114.dp, height = 66.dp)
+                Modifier.size(width = 122.dp, height = 69.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .border(
+                        width = 0.5.dp,
+                        color = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f),
+                        shape = RoundedCornerShape(12.dp))) {
               GlideImage(
                   model = File(video.path),
                   contentDescription = "Thumbnail",
@@ -2157,8 +2327,8 @@ fun PremiumVideoListCard(
                         fontSize = 8.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(MaterialTheme.colorScheme.primary)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color(0xFF22C55E))
                             .padding(horizontal = 4.dp, vertical = 1.dp))
                   }
                 }
@@ -2172,8 +2342,9 @@ fun PremiumVideoListCard(
                   modifier =
                       Modifier.align(Alignment.BottomEnd)
                           .padding(bottom = if (watchedProgress > 0.01f) 6.dp else 4.dp, end = 4.dp)
-                          .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(4.dp))
-                          .padding(horizontal = 4.dp, vertical = 1.dp))
+                          .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
+                          .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                          .padding(horizontal = 5.dp, vertical = 1.5.dp))
 
               if (watchedProgress > 0.01f) {
                 Box(
@@ -2197,9 +2368,11 @@ fun PremiumVideoListCard(
           Text(
               text = video.title,
               color = MaterialTheme.colorScheme.onSurface,
-              fontSize = 14.sp,
+              fontSize = 14.5.sp,
+              lineHeight = 18.sp,
+              letterSpacing = (-0.1).sp,
               fontWeight = FontWeight.SemiBold,
-              maxLines = 1,
+              maxLines = 2,
               overflow = TextOverflow.Ellipsis)
 
           Spacer(modifier = Modifier.height(6.dp))
@@ -2269,22 +2442,25 @@ fun CustomVideoGridCard(
     isNew: Boolean = false,
     onMoreClick: (() -> Unit)? = null
 ) {
+  val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
   Card(
       modifier =
           Modifier.fillMaxWidth()
               .clip(RoundedCornerShape(16.dp))
               .combinedClickable(onClick = onClick, onLongClick = onLongClick)
               .border(
-                  width = if (isSelected) 1.5.dp else 0.8.dp,
+                  width = if (isSelected) 1.5.dp else 0.6.dp,
                   color = if (isSelected) MaterialTheme.colorScheme.primary
-                  else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                  else if (isDark) Color.White.copy(alpha = 0.08f)
+                  else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
                   shape = RoundedCornerShape(16.dp)),
       shape = RoundedCornerShape(16.dp),
       colors =
           CardDefaults.cardColors(
               containerColor =
-                  if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                  else MaterialTheme.colorScheme.surfaceContainer)) {
+                  if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
+                  else if (isDark) Color.White.copy(alpha = 0.045f)
+                  else MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column {
           Box(
               modifier = Modifier
@@ -2427,6 +2603,7 @@ fun CustomVideoLargeCard(
     isNew: Boolean = false,
     onMoreClick: (() -> Unit)? = null
 ) {
+  val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
   val folderName = File(video.path).parentFile?.name ?: stringResource(R.string.home_unknown_folder)
 
   Card(
@@ -2435,15 +2612,17 @@ fun CustomVideoLargeCard(
               .clip(RoundedCornerShape(18.dp))
               .combinedClickable(onClick = onClick, onLongClick = onLongClick)
               .border(
-                  width = if (isSelected) 1.5.dp else 0.8.dp,
+                  width = if (isSelected) 1.5.dp else 0.6.dp,
                   color = if (isSelected) MaterialTheme.colorScheme.primary
-                  else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                  else if (isDark) Color.White.copy(alpha = 0.08f)
+                  else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
                   shape = RoundedCornerShape(18.dp)),
       shape = RoundedCornerShape(18.dp),
       colors = CardDefaults.cardColors(
           containerColor =
-              if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-              else MaterialTheme.colorScheme.surfaceContainer)) {
+              if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
+              else if (isDark) Color.White.copy(alpha = 0.045f)
+              else MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column {
           Box(
               modifier = Modifier
@@ -2488,7 +2667,7 @@ fun CustomVideoLargeCard(
                       fontWeight = FontWeight.ExtraBold,
                       modifier = Modifier
                           .clip(RoundedCornerShape(6.dp))
-                          .background(MaterialTheme.colorScheme.primary)
+                          .background(Color(0xFF22C55E))
                           .padding(horizontal = 6.dp, vertical = 2.dp))
                 }
               }
@@ -2620,16 +2799,20 @@ fun HomeContentSegment(
     modifier: Modifier = Modifier,
     icon: @Composable (Color, Float) -> Unit
 ) {
+  val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
   val contentColor by
       animateColorAsState(
           targetValue =
-              if (isActive) MaterialTheme.colorScheme.onPrimary
-              else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+              if (isActive) {
+                if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
+              } else {
+                if (isDark) Color.White.copy(alpha = 0.60f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f)
+              },
           animationSpec = tween(200),
           label = "homeSegmentColor")
 
   val iconScale by animateFloatAsState(
-      targetValue = if (isActive) 1.15f else 1.0f,
+      targetValue = if (isActive) 1.08f else 1.0f,
       animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
       label = "homeSegmentScale")
 
@@ -2644,7 +2827,7 @@ fun HomeContentSegment(
             text = label,
             color = contentColor,
             fontSize = 12.sp,
-            fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
+            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis)
       }
@@ -2653,15 +2836,17 @@ fun HomeContentSegment(
 @OptIn(ExperimentalGlideComposeApi::class)
 @Composable
 fun HomeFolderListCard(folder: FolderItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
   Surface(
       onClick = onClick,
       modifier = modifier
           .fillMaxWidth()
           .heightIn(min = 72.dp, max = 78.dp),
       shape = RoundedCornerShape(16.dp),
-      color = MaterialTheme.colorScheme.surfaceContainer,
+      color = if (isDark) Color.White.copy(alpha = 0.045f) else MaterialTheme.colorScheme.surfaceContainerLow,
       border = BorderStroke(
-          0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))) {
+          0.6.dp,
+          if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f))) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -2763,15 +2948,17 @@ private fun formatCompactSize(bytes: Long): String {
 @OptIn(ExperimentalGlideComposeApi::class)
 @Composable
 fun HomeFolderGridCard(folder: FolderItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
   Card(
       onClick = onClick,
       modifier = modifier.fillMaxWidth(),
       shape = RoundedCornerShape(16.dp),
       colors =
           CardDefaults.cardColors(
-              containerColor = MaterialTheme.colorScheme.surfaceContainer),
+              containerColor = if (isDark) Color.White.copy(alpha = 0.045f) else MaterialTheme.colorScheme.surfaceContainerLow),
       border = BorderStroke(
-          1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))) {
+          0.6.dp,
+          if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f))) {
         Column {
           Box(
               modifier = Modifier
@@ -2852,15 +3039,17 @@ fun HomeFolderGridCard(folder: FolderItem, onClick: () -> Unit, modifier: Modifi
 @OptIn(ExperimentalGlideComposeApi::class)
 @Composable
 fun HomeFolderLargeCard(folder: FolderItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
   Card(
       onClick = onClick,
       modifier = modifier.fillMaxWidth(),
       shape = RoundedCornerShape(20.dp),
       colors =
           CardDefaults.cardColors(
-              containerColor = MaterialTheme.colorScheme.surfaceContainer),
+              containerColor = if (isDark) Color.White.copy(alpha = 0.045f) else MaterialTheme.colorScheme.surfaceContainerLow),
       border = BorderStroke(
-          1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))) {
+          0.6.dp,
+          if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f))) {
         Column(modifier = Modifier.padding(12.dp)) {
           Box(
               modifier = Modifier
