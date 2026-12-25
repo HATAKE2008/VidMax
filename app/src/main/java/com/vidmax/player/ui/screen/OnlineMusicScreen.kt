@@ -352,8 +352,8 @@ fun OnlineMusicScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onSizeChanged { if (isTopBarVisible && it.height > 0) headerHeightPx = it.height }
                         .statusBarsPadding()
-                        .onSizeChanged { headerHeightPx = it.height }
                 ) {
                     Crossfade(
                         targetState = isSearchOpen || isSearchActive,

@@ -1193,8 +1193,8 @@ fun HomeScreen(
               modifier = Modifier
                   .fillMaxWidth()
                   .widthIn(max = 1100.dp)
-                  .statusBarsPadding()
                   .onSizeChanged { headerHeightPx = it.height }
+                  .statusBarsPadding()
                   .padding(horizontal = 16.dp)) {
       if (inSelectionMode) {
         val visibleVideosForSelection = if (isInsideFolder) folderVideos else displayedVideos
@@ -1798,15 +1798,13 @@ fun HomeScreen(
             item(key = "shuffle_pill") {
               Row(
                   modifier = Modifier
-                      .clip(RoundedCornerShape(50))
-                      .background(
-                          if (isDark) Color.White.copy(alpha = 0.09f)
-                          else colors.surfaceContainerHigh)
-                      .border(
-                          width = 0.7.dp,
-                          color = if (isDark) Color.White.copy(alpha = 0.16f)
-                          else colors.outlineVariant.copy(alpha = 0.30f),
-                          shape = RoundedCornerShape(50))
+                      .clip(CircleShape)
+                      .glassCapsuleBackdrop(
+                          backdrop = contentBackdrop,
+                          isDark = isDark,
+                          fallbackColor = colors.surfaceContainer,
+                          blurRadius = 18.dp,
+                          stroke = if (isDark) GlassEdgeStrokes.ControlDark else GlassEdgeStrokes.ControlLight)
                       .clickable {
                         val queue = displayedVideos.ifEmpty { videos }.shuffled()
                         if (queue.isNotEmpty()) onVideoClick(queue, 0)
@@ -1831,20 +1829,18 @@ fun HomeScreen(
               val selected = activeFilter == filter
               Row(
                   modifier = Modifier
-                      .clip(RoundedCornerShape(50))
-                      .background(
+                      .clip(CircleShape)
+                      .then(
                           if (selected) {
-                            if (isDark) Color.White else colors.onSurface
+                            Modifier.background(if (isDark) Color.White else colors.onSurface)
                           } else {
-                            if (isDark) Color.White.copy(alpha = 0.09f)
-                            else colors.surfaceContainer
+                            Modifier.glassCapsuleBackdrop(
+                                backdrop = contentBackdrop,
+                                isDark = isDark,
+                                fallbackColor = colors.surfaceContainer,
+                                blurRadius = 18.dp,
+                                stroke = if (isDark) GlassEdgeStrokes.ControlDark else GlassEdgeStrokes.ControlLight)
                           })
-                      .border(
-                          width = 0.7.dp,
-                          color = if (selected) Color.Transparent
-                          else if (isDark) Color.White.copy(alpha = 0.16f)
-                          else colors.outlineVariant.copy(alpha = 0.30f),
-                          shape = RoundedCornerShape(50))
                       .clickable { activeFilter = filter }
                       .padding(horizontal = 12.dp, vertical = 7.dp),
                   verticalAlignment = Alignment.CenterVertically) {
@@ -2100,7 +2096,8 @@ private fun ContinueWatchingPill(
     Box(
         modifier =
             Modifier.fillMaxWidth()
-                .height(90.dp)
+                .defaultMinSize(minHeight = 86.dp)
+                .height(IntrinsicSize.Min)
                 .scale(pressScale)
                 .clip(RoundedCornerShape(20.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -2118,13 +2115,13 @@ private fun ContinueWatchingPill(
               model = File(video.path),
               contentDescription = null,
               contentScale = ContentScale.Crop,
-              modifier = Modifier.fillMaxSize().blur(20.dp)) { requestBuilder ->
+              modifier = Modifier.matchParentSize().blur(20.dp)) { requestBuilder ->
                 requestBuilder.diskCacheStrategy(DiskCacheStrategy.ALL).override(600)
               }
 
           Box(
               modifier =
-                  Modifier.fillMaxSize()
+                  Modifier.matchParentSize()
                       .background(
                           Brush.verticalGradient(
                               listOf(
@@ -2132,7 +2129,7 @@ private fun ContinueWatchingPill(
                                   Color.Black.copy(alpha = 0.80f)))))
 
           Row(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+              modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 15.dp),
               verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
@@ -2173,6 +2170,7 @@ private fun ContinueWatchingPill(
                       text = stringResource(R.string.home_continue_watching),
                       color = Color.White.copy(alpha = 0.78f),
                       fontSize = 10.sp,
+                      lineHeight = 13.sp,
                       fontWeight = FontWeight.SemiBold,
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis)
@@ -2181,6 +2179,7 @@ private fun ContinueWatchingPill(
                       text = cleanVideoTitle(video.title),
                       color = Color.White,
                       fontSize = 14.sp,
+                      lineHeight = 18.sp,
                       fontWeight = FontWeight.SemiBold,
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis)
@@ -2188,7 +2187,8 @@ private fun ContinueWatchingPill(
                   Text(
                       text = timeSummary,
                       color = Color.White.copy(alpha = 0.72f),
-                      fontSize = 10.sp,
+                      fontSize = 10.5.sp,
+                      lineHeight = 14.sp,
                       fontWeight = FontWeight.Medium,
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis)
