@@ -6,6 +6,13 @@
     <string name="sett_header_appearance">रूप व थीम</string>
     <string name="sett_amoled_title">एमोलेड ब्लैक मोड</string>
     <string name="sett_amoled_sub">OLED पर बैटरी बचाने के लिए शुद्ध काली पृष्ठभूमि</string>
+    <string name="sett_ui_style_title">इंटरफ़ेस स्टाइल</string>
+    <string name="sett_ui_style_glass">लिक्विड ग्लास</string>
+    <string name="sett_ui_style_normal">नॉर्मल</string>
+    <string name="sett_ui_style_sub_liquid">लाइव ब्लर व AGSL लेंस रिफ़्रैक्शन चालू है</string>
+    <string name="sett_ui_style_sub_blur">लाइव बैकड्रॉप ब्लर ग्लास चालू है (Android 12)</string>
+    <string name="sett_ui_style_sub_normal">साफ़ सॉलिड नॉर्मल इंटरफ़ेस चालू है</string>
+    <string name="sett_ui_style_sub_unsupported">नॉर्मल चालू है — ग्लास इफ़ेक्ट के लिए Android 12+ आवश्यक है</string>
     <string name="sett_header_advanced">उन्नत प्लेयर</string>
     <string name="sett_volume_boost_title">वॉल्यूम बूस्ट (200%)</string>
     <string name="sett_volume_boost_sub">डिवाइस की सीमा से आगे सॉफ़्टवेयर ध्वनि बढ़ाएं</string>
@@ -101,7 +108,7 @@
     <string name="sett_nav_group_player">प्लेयर</string>
     <string name="sett_nav_group_data">लाइब्रेरी व डेटा</string>
     <string name="sett_nav_group_app">ऐप</string>
-    <string name="sett_nav_appearance_sub">थीम, डार्क मोड, भाषा, फ़ॉन्ट</string>
+    <string name="sett_nav_appearance_sub">थीम, लिक्विड ग्लास, डार्क मोड, भाषा, फ़ॉन्ट</string>
     <string name="sett_nav_playback_sub">रीज़्यूम, इंजन, प्लेयर बटन</string>
     <string name="sett_nav_gestures_sub">स्वाइप, पिंच, डबल-टैप</string>
     <string name="sett_nav_audio_sub">वॉल्यूम बूस्ट, साइलेंस स्किप</string>

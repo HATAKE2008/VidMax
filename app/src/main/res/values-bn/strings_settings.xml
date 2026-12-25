@@ -6,6 +6,13 @@
     <string name="sett_header_appearance">চেহারা ও থিম</string>
     <string name="sett_amoled_title">অ্যামোলেড ব্ল্যাক মোড</string>
     <string name="sett_amoled_sub">OLED-এ ব্যাটারি বাঁচাতে খাঁটি কালো পটভূমি</string>
+    <string name="sett_ui_style_title">ইন্টারফেস স্টাইল</string>
+    <string name="sett_ui_style_glass">লিকুইড গ্লাস</string>
+    <string name="sett_ui_style_normal">নরমাল</string>
+    <string name="sett_ui_style_sub_liquid">লাইভ ব্লার ও AGSL লেন্স রিফ্র্যাকশন চালু আছে</string>
+    <string name="sett_ui_style_sub_blur">লাইভ ব্যাকড্রপ ব্লার গ্লাস চালু আছে (Android 12)</string>
+    <string name="sett_ui_style_sub_normal">ক্লিন সলিড নরমাল ইন্টারফেস চালু আছে</string>
+    <string name="sett_ui_style_sub_unsupported">নরমাল চালু আছে — গ্লাস ইফেক্টের জন্য Android 12+ প্রয়োজন</string>
     <string name="sett_header_advanced">উন্নত প্লেয়ার</string>
     <string name="sett_volume_boost_title">ভলিউম বুস্ট (২০০%)</string>
     <string name="sett_volume_boost_sub">ডিভাইসের সীমার বাইরে সফটওয়্যার শব্দ বাড়ান</string>
@@ -101,7 +108,7 @@
     <string name="sett_nav_group_player">প্লেয়ার</string>
     <string name="sett_nav_group_data">লাইব্রেরি ও ডেটা</string>
     <string name="sett_nav_group_app">অ্যাপ</string>
-    <string name="sett_nav_appearance_sub">থিম, ডার্ক মোড, ভাষা, ফন্ট</string>
+    <string name="sett_nav_appearance_sub">থিম, লিকুইড গ্লাস, ডার্ক মোড, ভাষা, ফন্ট</string>
     <string name="sett_nav_playback_sub">রিজিউম, ইঞ্জিন, প্লেয়ার বোতাম</string>
     <string name="sett_nav_gestures_sub">সোয়াইপ, পিঞ্চ, ডাবল-ট্যাপ</string>
     <string name="sett_nav_audio_sub">ভলিউম বুস্ট, নীরবতা এড়ানো</string>

@@ -596,6 +596,7 @@ fun VidMaxTheme(
     appTheme: AppTheme,
     useDarkTheme: Boolean = isSystemInDarkTheme(),
     amoledMode: Boolean = false,
+    useGlassEffect: Boolean = com.vidmax.player.ui.components.isGlassEffectSupported(),
     appFontFamily: FontFamily = FontFamily.Default,
     content: @Composable () -> Unit
 ) {
@@ -612,8 +613,10 @@ fun VidMaxTheme(
         else -> appTheme.getLightColorScheme()
     }
 
+    val effectiveGlass = useGlassEffect && com.vidmax.player.ui.components.isGlassEffectSupported()
     androidx.compose.runtime.CompositionLocalProvider(
-        com.styropyr0.prismal.LocalPrismalDarkTheme provides useDarkTheme
+        com.styropyr0.prismal.LocalPrismalDarkTheme provides useDarkTheme,
+        com.vidmax.player.ui.components.LocalGlassEffectEnabled provides effectiveGlass
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

@@ -94,6 +94,7 @@ import com.vidmax.player.ui.components.UpdateResultDialog
 import com.vidmax.player.ui.components.VidMaxSearchBar
 import com.vidmax.player.ui.components.darkModeDisplayName
 import com.vidmax.player.ui.components.fontDisplayName
+import com.vidmax.player.ui.components.isGlassEffectSupported
 import com.vidmax.player.ui.theme.AppFonts
 import com.vidmax.player.ui.theme.AppTheme
 import com.vidmax.player.utils.AppLocale
@@ -147,6 +148,8 @@ fun SettingsScreen(
     val currentTheme by viewModel.appTheme.collectAsState()
     val darkMode by viewModel.darkMode.collectAsState()
     val amoledMode by viewModel.amoledMode.collectAsState()
+    val glassEffectEnabled by viewModel.glassEffectEnabled.collectAsState()
+    val deviceSupportsGlass = remember { isGlassEffectSupported() }
     val appLocale by viewModel.appLocale.collectAsState()
     val skipSilence by viewModel.skipSilence.collectAsState()
     var showLanguageDialog by remember { mutableStateOf(false) }
@@ -315,11 +318,14 @@ fun SettingsScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val appearanceBlob = listOf(
         stringResource(R.string.sett_header_appearance),
+        stringResource(R.string.sett_ui_style_title),
+        stringResource(R.string.sett_ui_style_glass),
+        stringResource(R.string.sett_ui_style_normal),
         stringResource(R.string.sett_amoled_title),
         stringResource(R.string.sett_amoled_sub),
         stringResource(R.string.language_title),
         stringResource(R.string.sett_add_font),
-        "theme font dark light system"
+        "theme font dark light system glass liquid normal blur interface style"
     ).joinToString(" ")
     val audioBlob = listOf(
         stringResource(R.string.sett_header_audio),
@@ -718,6 +724,29 @@ fun SettingsScreen(
                     }
                     item {
                         SettingsGroupCard {
+                            SettingsGroupSegmented(
+                                title = stringResource(R.string.sett_ui_style_title),
+                                subtitle = when {
+                                    !deviceSupportsGlass -> stringResource(R.string.sett_ui_style_sub_unsupported)
+                                    glassEffectEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+                                        stringResource(R.string.sett_ui_style_sub_liquid)
+                                    glassEffectEnabled -> stringResource(R.string.sett_ui_style_sub_blur)
+                                    else -> stringResource(R.string.sett_ui_style_sub_normal)
+                                },
+                                iconRes = R.drawable.ic_tabler_sparkles,
+                                options = listOf(
+                                    stringResource(R.string.sett_ui_style_glass),
+                                    stringResource(R.string.sett_ui_style_normal)
+                                ),
+                                selectedIndex = if (deviceSupportsGlass && glassEffectEnabled) 0 else 1,
+                                optionEnabled = { index -> index != 0 || deviceSupportsGlass },
+                                onSelect = { index ->
+                                    if (deviceSupportsGlass) {
+                                        viewModel.setGlassEffectEnabled(index == 0)
+                                    }
+                                }
+                            )
+                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_amoled_title),
                                 subtitle = stringResource(R.string.sett_amoled_sub),
@@ -1784,7 +1813,8 @@ private fun SettingsGroupSegmented(
     iconRes: Int,
     options: List<String>,
     selectedIndex: Int,
-    onSelect: (Int) -> Unit
+    onSelect: (Int) -> Unit,
+    optionEnabled: (Int) -> Boolean = { true }
 ) {
     Column(
         modifier = Modifier
@@ -1800,7 +1830,8 @@ private fun SettingsGroupSegmented(
         SettingsSegmentedControl(
             options = options,
             selectedIndex = selectedIndex,
-            onSelect = onSelect
+            onSelect = onSelect,
+            optionEnabled = optionEnabled
         )
     }
 }
@@ -1810,7 +1841,8 @@ private fun SettingsSegmentedControl(
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    optionEnabled: (Int) -> Boolean = { true }
 ) {
     Row(
         modifier = modifier
@@ -1826,6 +1858,7 @@ private fun SettingsSegmentedControl(
     ) {
         options.forEachIndexed { index, option ->
             val isSelected = index == selectedIndex
+            val isOptionEnabled = optionEnabled(index)
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1836,9 +1869,11 @@ private fun SettingsSegmentedControl(
                     )
                     .selectable(
                         selected = isSelected,
+                        enabled = isOptionEnabled,
                         role = Role.RadioButton,
                         onClick = { onSelect(index) }
-                    ),
+                    )
+                    .alpha(if (isOptionEnabled) 1f else 0.42f),
                 contentAlignment = Alignment.Center
             ) {
                 Text(

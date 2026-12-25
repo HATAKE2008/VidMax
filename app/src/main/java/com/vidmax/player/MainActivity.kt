@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
       // 🔥 রিয়েল-টাইম ডার্ক মোড এবং অ্যামোলেড মোডের স্টেট
       val darkMode by libraryViewModel.darkMode.collectAsState()
       val amoledMode by libraryViewModel.amoledMode.collectAsState()
+      val glassEffectEnabled by libraryViewModel.glassEffectEnabled.collectAsState()
 
       // Font changer — resolves the selected (built-in or imported) font family
       val appFontId by libraryViewModel.appFontId.collectAsState()
@@ -92,6 +93,7 @@ class MainActivity : AppCompatActivity() {
           appTheme = currentTheme,
           useDarkTheme = useDarkTheme,
           amoledMode = amoledMode,
+          useGlassEffect = glassEffectEnabled,
           appFontFamily = appFontFamily
       ) {
         val vidmaxPrefs = remember { getSharedPreferences("vidmax_settings", MODE_PRIVATE) }

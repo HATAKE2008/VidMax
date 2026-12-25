@@ -322,7 +322,7 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
 
         Column(modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
 
-            // MINI PLAYER BAR (Local Music — Prismal Liquid Glass)
+            // MINI PLAYER BAR (Local Music — Liquid Glass or solid Normal)
             val miniColors = MaterialTheme.colorScheme
             val miniIsDark = miniColors.background.luminance() < 0.5f
             val miniDensity = LocalDensity.current
@@ -331,25 +331,7 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(180)),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(150))
             ) {
-                PrismalGlassSurface(
-                    backdrop = backdropState.prismalLayer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 8.dp),
-                    shape = { PrismalRoundedRectangle(22.dp) },
-                    onClick = { isMusicPlayerOpen = true },
-                    blurRadius = 14.dp,
-                    refractionHeightPx = with(miniDensity) { 14.dp.toPx() },
-                    refractionAmountPx = with(miniDensity) { 26.dp.toPx() },
-                    chromaticAberration = 0.18f,
-                    saturation = 1.45f,
-                    surfaceColor = if (miniIsDark) {
-                        Color(0xFF161820).copy(alpha = 0.48f)
-                    } else {
-                        Color.White.copy(alpha = 0.54f)
-                    }
-                ) {
+                val miniPlayerContent: @Composable BoxScope.() -> Unit = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -490,6 +472,52 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                         )
                     }
                 }
+
+                if (backdropState.glassEnabled) {
+                    PrismalGlassSurface(
+                        backdrop = backdropState.prismalLayer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 8.dp),
+                        shape = { PrismalRoundedRectangle(22.dp) },
+                        onClick = { isMusicPlayerOpen = true },
+                        blurRadius = 14.dp,
+                        refractionHeightPx = with(miniDensity) { 14.dp.toPx() },
+                        refractionAmountPx = with(miniDensity) { 26.dp.toPx() },
+                        chromaticAberration = 0.18f,
+                        saturation = 1.45f,
+                        surfaceColor = if (miniIsDark) {
+                            Color(0xFF161820).copy(alpha = 0.48f)
+                        } else {
+                            Color.White.copy(alpha = 0.54f)
+                        },
+                        content = miniPlayerContent
+                    )
+                } else {
+                    val miniShape = RoundedCornerShape(22.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 8.dp)
+                            .shadow(
+                                elevation = 8.dp,
+                                shape = miniShape,
+                                ambientColor = Color.Black.copy(alpha = if (miniIsDark) 0.24f else 0.08f),
+                                spotColor = Color.Black.copy(alpha = if (miniIsDark) 0.38f else 0.16f)
+                            )
+                            .clip(miniShape)
+                            .background(miniColors.surfaceContainerHigh)
+                            .border(
+                                width = 0.8.dp,
+                                color = miniColors.outlineVariant.copy(alpha = if (miniIsDark) 0.30f else 0.45f),
+                                shape = miniShape
+                            )
+                            .clickable { isMusicPlayerOpen = true },
+                        content = miniPlayerContent
+                    )
+                }
             }
 
             // Unified floating glass pill (Miuix / KernelSU HyperOS 4 style)
@@ -554,12 +582,12 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
 }
 
 /**
- * PrismalAGSL Liquid Glass floating bottom navigation bar.
+ * Floating bottom navigation bar.
  *
- * - Real-time backdrop blur & edge lens refraction (API 33+ AGSL, API 31–32 RenderEffect,
- *   API 24–30 frosted fallback)
- * - Draggable 3D liquid-glass selection droplet with chromatic dispersion, press glow,
- *   spring squash/stretch, edge rubber-banding, and haptic tick feedback
+ * - Liquid Glass mode (Android 12+): PrismalAGSL [PrismalGlassBottomTabs] with draggable
+ *   3D liquid droplet refraction, chromatic dispersion, press glow, and haptic tick.
+ * - Normal mode (user toggle or Android < 12): crisp solid Material 3 floating pill with
+ *   a spring-animated active indicator capsule.
  */
 @Composable
 private fun UnifiedFloatingNavBar(
@@ -576,6 +604,115 @@ private fun UnifiedFloatingNavBar(
     val latestOnSelect by rememberUpdatedState(onSelect)
     val colors = MaterialTheme.colorScheme
     val isDark = colors.background.luminance() < 0.5f
+
+    if (!backdropState.glassEnabled) {
+        val haptic = LocalHapticFeedback.current
+        BoxWithConstraints(
+            modifier = modifier
+                .fillMaxWidth()
+                .widthIn(max = 440.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 10.dp)
+                .height(64.dp)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.28f else 0.10f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.42f else 0.18f)
+                )
+                .clip(CircleShape)
+                .background(if (isDark) colors.surfaceContainerHigh else colors.surfaceContainer)
+                .border(
+                    width = 1.dp,
+                    color = colors.outlineVariant.copy(alpha = if (isDark) 0.32f else 0.50f),
+                    shape = CircleShape
+                )
+                .padding(4.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            val tabWidth = maxWidth / items.size
+            val indicatorOffset by animateDpAsState(
+                targetValue = tabWidth * selectedIndex,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "normalNavOffset"
+            )
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(tabWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(colors.primaryContainer)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { index, item ->
+                    val isSelected = index == selectedIndex
+                    val tint by animateColorAsState(
+                        targetValue = if (isSelected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        animationSpec = tween(150),
+                        label = "normalNavTint"
+                    )
+                    val iconRes = navIconFor(item.label)
+                    val label = navLabelFor(item.label)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Tab
+                                this.selected = isSelected
+                                onClick {
+                                    if (!isSelected) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    latestOnSelect(item.label)
+                                    true
+                                }
+                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Tab
+                            ) {
+                                if (!isSelected) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                latestOnSelect(item.label)
+                            },
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            painter = painterResource(id = iconRes),
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(23.dp)
+                        )
+                        Text(
+                            text = label,
+                            color = tint,
+                            fontSize = 11.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
 
     key(items) {
         PrismalGlassBottomTabs(
@@ -612,22 +749,8 @@ private fun UnifiedFloatingNavBar(
                     animationSpec = tween(150),
                     label = "navTint"
                 )
-                val iconRes = when (item.label) {
-                    "Videos" -> R.drawable.ic_video_library
-                    "Music" -> R.drawable.ic_music_ring
-                    "Network" -> R.drawable.ic_tabler_server
-                    "Online" -> R.drawable.ic_tabler_search
-                    "Tools" -> R.drawable.ic_nav_tools
-                    else -> R.drawable.ic_video_library
-                }
-                val label = when (item.label) {
-                    "Videos" -> stringResource(R.string.main_tab_videos)
-                    "Music" -> stringResource(R.string.main_tab_music)
-                    "Network" -> stringResource(R.string.main_tab_network)
-                    "Online" -> stringResource(R.string.main_tab_online)
-                    "Tools" -> stringResource(R.string.main_tab_tools)
-                    else -> stringResource(R.string.main_tab_videos)
-                }
+                val iconRes = navIconFor(item.label)
+                val label = navLabelFor(item.label)
 
                 PrismalGlassBottomTab(
                     onClick = { latestOnSelect(item.label) }
@@ -652,4 +775,23 @@ private fun UnifiedFloatingNavBar(
             }
         }
     }
+}
+
+private fun navIconFor(label: String): Int = when (label) {
+    "Videos" -> R.drawable.ic_video_library
+    "Music" -> R.drawable.ic_music_ring
+    "Network" -> R.drawable.ic_tabler_server
+    "Online" -> R.drawable.ic_tabler_search
+    "Tools" -> R.drawable.ic_nav_tools
+    else -> R.drawable.ic_video_library
+}
+
+@Composable
+private fun navLabelFor(label: String): String = when (label) {
+    "Videos" -> stringResource(R.string.main_tab_videos)
+    "Music" -> stringResource(R.string.main_tab_music)
+    "Network" -> stringResource(R.string.main_tab_network)
+    "Online" -> stringResource(R.string.main_tab_online)
+    "Tools" -> stringResource(R.string.main_tab_tools)
+    else -> stringResource(R.string.main_tab_videos)
 }

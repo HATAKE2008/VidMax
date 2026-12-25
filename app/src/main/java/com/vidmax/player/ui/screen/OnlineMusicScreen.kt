@@ -2317,7 +2317,7 @@ fun OnlineMiniPlayer(
         }
     }
 
-    if (backdrop != null) {
+    if (backdrop != null && backdrop.glassEnabled) {
         PrismalGlassSurface(
             backdrop = backdrop.prismalLayer,
             modifier = Modifier
@@ -2343,20 +2343,16 @@ fun OnlineMiniPlayer(
                 .fillMaxWidth()
                 .padding(bottom = 8.dp)
                 .shadow(
-                    elevation = 14.dp,
+                    elevation = 8.dp,
                     shape = miniShape,
-                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.28f else 0.10f),
-                    spotColor = Color.Black.copy(alpha = if (isDark) 0.44f else 0.20f)
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.24f else 0.08f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.38f else 0.16f)
                 )
                 .clip(miniShape)
-                .background(
-                    if (isDark) Color(0xFF16181F).copy(alpha = 0.88f)
-                    else colors.surfaceContainerHighest.copy(alpha = 0.94f)
-                )
+                .background(colors.surfaceContainerHigh)
                 .border(
                     width = 0.8.dp,
-                    color = if (isDark) Color.White.copy(alpha = 0.16f)
-                    else colors.outlineVariant.copy(alpha = 0.35f),
+                    color = colors.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.45f),
                     shape = miniShape
                 )
                 .clickable { onClick() },

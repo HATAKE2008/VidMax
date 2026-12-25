@@ -110,13 +110,10 @@ import com.vidmax.player.ui.components.MetaChip
 import com.vidmax.player.ui.components.DialogCancelButton
 import com.vidmax.player.ui.components.DialogConfirmButton
 import com.vidmax.player.ui.components.DialogHeaderBadge
-import androidx.compose.ui.unit.DpOffset
-import com.styropyr0.prismal.components.PrismalGlassButton
-import com.styropyr0.prismal.depth.PrismalDepthShadow
-import com.styropyr0.prismal.specular.PrismalSpecular
 import com.vidmax.player.ui.components.GlassActionGroupPill
 import com.vidmax.player.ui.components.GlassCircleButton
 import com.vidmax.player.ui.components.GlassEdgeStrokes
+import com.vidmax.player.ui.components.GlassPillChip
 import com.vidmax.player.ui.components.GlassTopScrim
 import com.vidmax.player.ui.components.PrismalLiquidSegmentedBar
 import com.vidmax.player.ui.components.SelectionBottomBar
@@ -1735,35 +1732,17 @@ fun HomeScreen(
               HomeVideoFilter.UNWATCHED to stringResource(R.string.home_filter_unwatched),
               HomeVideoFilter.LARGE to stringResource(R.string.home_filter_large),
           )
-          val chipSurfaceUnselected = if (isDark) {
-            Color(0xFF161820).copy(alpha = 0.42f)
-          } else {
-            colors.surfaceContainer.copy(alpha = 0.48f)
-          }
-          val chipShadow = Color.Black.copy(alpha = if (isDark) 0.22f else 0.09f)
-
           LazyRow(
               modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
               verticalAlignment = Alignment.CenterVertically) {
             item(key = "shuffle_pill") {
-              PrismalGlassButton(
+              GlassPillChip(
+                  backdrop = contentBackdrop,
                   onClick = {
                     val queue = displayedVideos.ifEmpty { videos }.shuffled()
                     if (queue.isNotEmpty()) onVideoClick(queue, 0)
                   },
-                  backdrop = contentBackdrop.prismalLayer,
-                  height = 33.dp,
-                  blurRadius = 10.dp,
-                  refractionHeight = 8.dp,
-                  refractionAmount = 16.dp,
-                  chromaticAberration = 0.16f,
-                  saturation = 1.45f,
-                  pressLift = 2.5.dp,
-                  surfaceColor = chipSurfaceUnselected,
-                  specular = { PrismalSpecular(width = 0.55.dp, alpha = if (isDark) 0.78f else 0.90f) },
-                  depthShadow = { PrismalDepthShadow(radius = 12.dp, offset = DpOffset(0.dp, 2.dp), color = chipShadow) },
-                  contentPadding = PaddingValues(horizontal = 12.dp),
                   horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
               ) {
                 Icon(
@@ -1781,24 +1760,10 @@ fun HomeScreen(
             }
             items(filterChips, key = { it.first.name }) { (filter, label) ->
               val selected = activeFilter == filter
-              PrismalGlassButton(
+              GlassPillChip(
+                  backdrop = contentBackdrop,
                   onClick = { activeFilter = filter },
-                  backdrop = contentBackdrop.prismalLayer,
-                  height = 33.dp,
-                  blurRadius = 10.dp,
-                  refractionHeight = 8.dp,
-                  refractionAmount = 16.dp,
-                  chromaticAberration = 0.16f,
-                  saturation = 1.45f,
-                  pressLift = 2.5.dp,
-                  surfaceColor = if (selected) {
-                    if (isDark) Color.White.copy(alpha = 0.92f) else colors.onSurface
-                  } else {
-                    chipSurfaceUnselected
-                  },
-                  specular = { PrismalSpecular(width = 0.55.dp, alpha = if (isDark) 0.78f else 0.90f) },
-                  depthShadow = { PrismalDepthShadow(radius = 12.dp, offset = DpOffset(0.dp, 2.dp), color = chipShadow) },
-                  contentPadding = PaddingValues(horizontal = 12.dp)
+                  selected = selected
               ) {
                 Text(
                     text = label,
