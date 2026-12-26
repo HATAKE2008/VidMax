@@ -187,6 +187,24 @@
     <string name="oms_search_songs">गाने</string>
     <string name="oms_share_song_text">YouTube पर %2$s का %1$s सुनें: https://youtu.be/%3$s</string>
 
+    <!-- ============ OnlineMusicPlayerScreen (omp_) ============ -->
+    <string name="omp_now_playing">अभी बज रहा है</string>
+    <string name="omp_source_radio">रेडियो</string>
+    <string name="omp_source_queue">क्यू</string>
+    <string name="omp_lyrics_title">लिरिक्स</string>
+    <string name="omp_lyrics_loading">लिरिक्स खोजे जा रहे हैं...</string>
+    <string name="omp_lyrics_empty">इस गाने के लिरिक्स उपलब्ध नहीं हैं</string>
+    <string name="omp_download_started">Music/VidMax में डाउनलोड हो रहा है...</string>
+    <string name="omp_download_saved">%1$s में सहेजा गया</string>
+    <string name="omp_download_failed">डाउनलोड विफल रहा</string>
+    <string name="omp_speed_title">प्लेबैक स्पीड</string>
+    <string name="omp_sleep_end_of_track">इस गाने के अंत में</string>
+    <string name="omp_audio_boost">200% वॉल्यूम बूस्ट</string>
+    <string name="omp_start_fresh_radio">सॉन्ग रेडियो शुरू करें</string>
+    <string name="omp_options_title">प्लेयर विकल्प</string>
+    <string name="omp_download_action">Music/VidMax में डाउनलोड करें</string>
+    <string name="omp_retry_lyrics">लिरिक्स फिर से खोजें</string>
+
 
     <!-- ============ NetworkScreen (net_) ============ -->
     <string name="net_title">नेटवर्क</string>

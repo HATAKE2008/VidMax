@@ -187,6 +187,24 @@
     <string name="oms_search_songs">Songs</string>
     <string name="oms_share_song_text">Listen to %1$s by %2$s on YouTube: https://youtu.be/%3$s</string>
 
+    <!-- ============ OnlineMusicPlayerScreen (omp_) ============ -->
+    <string name="omp_now_playing">NOW PLAYING</string>
+    <string name="omp_source_radio">Radio</string>
+    <string name="omp_source_queue">Queue</string>
+    <string name="omp_lyrics_title">Lyrics</string>
+    <string name="omp_lyrics_loading">Finding lyrics...</string>
+    <string name="omp_lyrics_empty">No lyrics available for this song</string>
+    <string name="omp_download_started">Downloading to Music/VidMax...</string>
+    <string name="omp_download_saved">Saved to %1$s</string>
+    <string name="omp_download_failed">Download failed</string>
+    <string name="omp_speed_title">Playback Speed</string>
+    <string name="omp_sleep_end_of_track">End of current song</string>
+    <string name="omp_audio_boost">200% Volume Boost</string>
+    <string name="omp_start_fresh_radio">Start Song Radio</string>
+    <string name="omp_options_title">Player Options</string>
+    <string name="omp_download_action">Download to Music/VidMax</string>
+    <string name="omp_retry_lyrics">Retry Lyrics</string>
+
 
     <!-- ============ NetworkScreen (net_) ============ -->
     <string name="net_title">Network</string>
