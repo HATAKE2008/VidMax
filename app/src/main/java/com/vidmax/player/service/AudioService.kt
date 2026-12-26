@@ -1,284 +1,169 @@
 package com.vidmax.player.service
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
-import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.drawable.Icon
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioManager
-import android.media.MediaMetadata
-import android.media.MediaMetadataRetriever
-import android.media.session.MediaSession
-import android.media.session.PlaybackState
-import android.os.Build
-import android.os.IBinder
+import android.os.Bundle
+import androidx.annotation.OptIn
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.vidmax.player.MainActivity
 import com.vidmax.player.R
 
-class AudioService : Service() {
+@OptIn(UnstableApi::class)
+class AudioService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
-    private lateinit var audioManager: AudioManager
-    private var audioFocusRequest: AudioFocusRequest? = null
-    private var isCurrentlyPlaying = false
+    private lateinit var stopCommand: SessionCommand
+    private lateinit var stopButton: CommandButton
+
+    private val bridgeListener: (Player?) -> Unit = { player ->
+        applyPlayer(player)
+    }
 
     override fun onCreate() {
         super.onCreate()
-        mediaSession = MediaSession(this, "AudioService")
-        mediaSession?.isActive = true
 
-        // 🔥 লেটেস্ট ফিক্স ১: MediaSession Callback। Android 13+ নোটিফিকেশন থেকে প্লে/পজ কমান্ড এখানেই পাঠায়।
-        mediaSession?.setCallback(object : MediaSession.Callback() {
-            override fun onPlay() {
-                sendBroadcast(Intent("ACTION_TOGGLE").apply { setPackage(packageName) })
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
+            .setChannelId(CHANNEL_ID)
+            .setChannelName(R.string.svc_channel_audio_playback)
+            .setNotificationId(NOTIFICATION_ID)
+            .build()
+            .apply {
+                setSmallIcon(R.drawable.ic_tabler_music)
             }
+        setMediaNotificationProvider(notificationProvider)
 
-            override fun onPause() {
-                sendBroadcast(Intent("ACTION_TOGGLE").apply { setPackage(packageName) })
-            }
+        stopCommand = SessionCommand(PlaybackSessionBridge.ACTION_STOP_PLAYBACK, Bundle.EMPTY)
+        stopButton = CommandButton.Builder(CommandButton.ICON_STOP)
+            .setSessionCommand(stopCommand)
+            .setDisplayName(getString(R.string.svc_action_stop))
+            .setEnabled(true)
+            .build()
 
-            override fun onSkipToNext() {
-                sendBroadcast(Intent("ACTION_NEXT").apply { setPackage(packageName) })
-            }
-
-            override fun onSkipToPrevious() {
-                sendBroadcast(Intent("ACTION_PREVIOUS").apply { setPackage(packageName) })
-            }
-
-            override fun onStop() {
-                sendBroadcast(Intent("ACTION_STOP").apply { setPackage(packageName) })
-            }
-        })
-
-        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        PlaybackSessionBridge.setServiceListener(bridgeListener)
+        PlaybackSessionBridge.activePlayer?.let { applyPlayer(it) }
     }
-
-    override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action
+        if (intent?.action == PlaybackSessionBridge.ACTION_STOP_PLAYBACK) {
+            PlaybackSessionBridge.requestStop()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == PlaybackSessionBridge.ACTION_REFRESH_SESSION) {
+            PlaybackSessionBridge.activePlayer?.let { applyPlayer(it) }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
 
-        if (action == "UPDATE_NOTIFICATION") {
-            val title = intent.getStringExtra("TITLE") ?: getString(R.string.svc_unknown)
-            val artist = intent.getStringExtra("ARTIST") ?: getString(R.string.svc_unknown)
-            isCurrentlyPlaying = intent.getBooleanExtra("IS_PLAYING", false)
-            val filePath = intent.getStringExtra("FILE_PATH")
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        if (mediaSession == null) {
+            PlaybackSessionBridge.activePlayer?.let { applyPlayer(it) }
+        }
+        return mediaSession
+    }
 
-            if (isCurrentlyPlaying) {
-                requestAudioFocus()
-            }
-
-            showNotification(title, artist, isCurrentlyPlaying, filePath)
-        } else if (action == "STOP_SERVICE") {
-            abandonAudioFocus()
-            stopForeground(true)
+    private fun applyPlayer(player: Player?) {
+        if (player == null) {
+            releaseCurrentSession()
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
-        } else if (action != null) {
-            // 🔥 ইনকামিং অ্যাকশন ব্রডকাস্ট করার সময়ও প্যাকেজ নেম যুক্ত করা হলো
-            sendBroadcast(Intent(action).apply { setPackage(packageName) })
+            return
         }
 
-        return START_NOT_STICKY
-    }
+        val existing = mediaSession
+        if (existing != null) {
+            if (existing.player !== player) {
+                existing.setPlayer(player)
+            }
+            existing.setCustomLayout(listOf(stopButton))
+            onUpdateNotification(existing, player.playWhenReady || player.isPlaying)
+            return
+        }
 
-    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                if (isCurrentlyPlaying) {
-                    sendBroadcast(Intent("ACTION_TOGGLE").apply { setPackage(packageName) })
+        val sessionActivity = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        val callback = object : MediaSession.Callback {
+            override fun onConnect(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+            ): MediaSession.ConnectionResult {
+                val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                    .buildUpon()
+                    .add(stopCommand)
+                    .build()
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(sessionCommands)
+                    .setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
+                    .setCustomLayout(listOf(stopButton))
+                    .build()
+            }
+
+            override fun onCustomCommand(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                customCommand: SessionCommand,
+                args: Bundle,
+            ): ListenableFuture<SessionResult> {
+                if (customCommand.customAction == PlaybackSessionBridge.ACTION_STOP_PLAYBACK) {
+                    PlaybackSessionBridge.requestStop()
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
-            }
-            AudioManager.AUDIOFOCUS_GAIN -> {
-                if (!isCurrentlyPlaying) {
-                    sendBroadcast(Intent("ACTION_TOGGLE").apply { setPackage(packageName) })
-                }
+                return super.onCustomCommand(session, controller, customCommand, args)
             }
         }
-    }
 
-    private fun requestAudioFocus() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                )
-                .setAcceptsDelayedFocusGain(true)
-                .setOnAudioFocusChangeListener(focusChangeListener)
-                .build()
-            audioManager.requestAudioFocus(audioFocusRequest!!)
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.requestAudioFocus(
-                focusChangeListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN
-            )
-        }
-    }
-
-    private fun abandonAudioFocus() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.abandonAudioFocus(focusChangeListener)
-        }
-    }
-
-    private fun getAlbumArt(path: String?): Bitmap? {
-        if (path.isNullOrEmpty()) return null
-        return try {
-            val retriever = MediaMetadataRetriever()
-            retriever.setDataSource(path)
-            val art = retriever.embeddedPicture
-            retriever.release()
-            if (art != null) {
-                BitmapFactory.decodeByteArray(art, 0, art.size)
-            } else {
-                null
-            }
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    private fun showNotification(
-        title: String,
-        artist: String,
-        isPlaying: Boolean,
-        filePath: String?
-    ) {
-        val channelId = "vidmax_audio_channel"
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(channelId, getString(R.string.svc_channel_audio_playback), NotificationManager.IMPORTANCE_LOW)
-            getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
-        }
-
-        val openAppIntent = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val prevIntent = PendingIntent.getService(
-            this, 1, Intent(this, AudioService::class.java).apply { action = "ACTION_PREVIOUS" }, PendingIntent.FLAG_IMMUTABLE
-        )
-        val playPauseIntent = PendingIntent.getService(
-            this, 2, Intent(this, AudioService::class.java).apply { action = "ACTION_TOGGLE" }, PendingIntent.FLAG_IMMUTABLE
-        )
-        val nextIntent = PendingIntent.getService(
-            this, 3, Intent(this, AudioService::class.java).apply { action = "ACTION_NEXT" }, PendingIntent.FLAG_IMMUTABLE
-        )
-        val stopIntent = PendingIntent.getService(
-            this, 4, Intent(this, AudioService::class.java).apply { action = "ACTION_STOP" }, PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val playPauseIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-
-        val artBitmap = getAlbumArt(filePath)
-
-        val metaBuilder = MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
-
-        if (artBitmap != null) {
-            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artBitmap)
-        }
-        mediaSession?.setMetadata(metaBuilder.build())
-
-        // 🔥 লেটেস্ট ফিক্স ২: PlaybackState আপডেট। এটি ছাড়া নতুন অ্যান্ড্রয়েডে সিস্টেম বুঝতে পারে না গান চলছে নাকি পজ আছে।
-        val state = if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
-        val playbackState = PlaybackState.Builder()
-            .setActions(
-                PlaybackState.ACTION_PLAY or
-                PlaybackState.ACTION_PAUSE or
-                PlaybackState.ACTION_PLAY_PAUSE or
-                PlaybackState.ACTION_SKIP_TO_NEXT or
-                PlaybackState.ACTION_SKIP_TO_PREVIOUS or
-                PlaybackState.ACTION_STOP
-            )
-            .setState(state, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1.0f)
+        val session = MediaSession.Builder(this, player)
+            .setId(SESSION_ID)
+            .setSessionActivity(sessionActivity)
+            .setCallback(callback)
+            .setCustomLayout(listOf(stopButton))
             .build()
-        
-        mediaSession?.setPlaybackState(playbackState)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val builder = Notification.Builder(this, channelId)
-                .setContentTitle(title)
-                .setContentText(artist)
-                .setSmallIcon(R.drawable.ic_tabler_music)
-                .setContentIntent(openAppIntent)
-                .addAction(
-                    Notification.Action.Builder(
-                        Icon.createWithResource(this, android.R.drawable.ic_media_previous), getString(R.string.svc_action_previous), prevIntent
-                    ).build()
-                )
-                .addAction(
-                    Notification.Action.Builder(
-                        Icon.createWithResource(this, playPauseIcon), if (isPlaying) getString(R.string.svc_action_pause) else getString(R.string.svc_action_play), playPauseIntent
-                    ).build()
-                )
-                .addAction(
-                    Notification.Action.Builder(
-                        Icon.createWithResource(this, android.R.drawable.ic_media_next), getString(R.string.svc_action_next), nextIntent
-                    ).build()
-                )
-                .addAction(
-                    Notification.Action.Builder(
-                        Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), getString(R.string.svc_action_stop), stopIntent
-                    ).build()
-                )
-                .setStyle(
-                    Notification.MediaStyle()
-                        .setShowActionsInCompactView(0, 1, 2)
-                        .setMediaSession(mediaSession?.sessionToken)
-                )
-                .setOngoing(isPlaying)
+        mediaSession = session
+        addSession(session)
+        onUpdateNotification(session, player.playWhenReady || player.isPlaying)
+    }
 
-            if (artBitmap != null) {
-                builder.setLargeIcon(artBitmap)
-            }
+    private fun releaseCurrentSession() {
+        mediaSession?.let { session ->
+            runCatching { removeSession(session) }
+            runCatching { session.release() }
+        }
+        mediaSession = null
+    }
 
-            val notification = builder.build()
-
-            // Android 14 ফোরগ্রাউন্ড সার্ভিস টাইপ
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-            } else {
-                startForeground(1, notification)
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            val builder = Notification.Builder(this)
-                .setContentTitle(title)
-                .setContentText(artist)
-                .setSmallIcon(R.drawable.ic_tabler_music)
-                .setContentIntent(openAppIntent)
-                .setOngoing(isPlaying)
-
-            if (artBitmap != null) {
-                builder.setLargeIcon(artBitmap)
-            }
-
-            val notification = builder.build()
-            startForeground(1, notification)
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = mediaSession?.player
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+            releaseCurrentSession()
+            stopSelf()
         }
     }
 
     override fun onDestroy() {
-        abandonAudioFocus()
-        mediaSession?.isActive = false
-        mediaSession?.release()
+        PlaybackSessionBridge.clearServiceListener(bridgeListener)
+        releaseCurrentSession()
         super.onDestroy()
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "vidmax_audio_channel"
+        private const val NOTIFICATION_ID = 1001
+        private const val SESSION_ID = "vidmax_media_session"
     }
 }

@@ -3,7 +3,6 @@ package com.vidmax.player.data.model
 enum class OnlineSearchFilter {
     ALL,
     SONGS,
-    VIDEOS,
     ARTISTS,
     PLAYLISTS,
 }

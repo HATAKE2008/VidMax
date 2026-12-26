@@ -215,7 +215,6 @@ class YtMusicClient @Inject constructor() {
             val param = when (filter) {
                 OnlineSearchFilter.ALL -> null
                 OnlineSearchFilter.SONGS -> "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
-                OnlineSearchFilter.VIDEOS -> "EgWKAQIQAWoKEAkQChAFEAMQBA=="
                 OnlineSearchFilter.ARTISTS -> "EgWKAQIgAWoKEAkQChAFEAMQBA=="
                 OnlineSearchFilter.PLAYLISTS -> "EgeKAQQoAEABagoQAxAEEAkQChAF"
             }
@@ -249,8 +248,7 @@ class YtMusicClient @Inject constructor() {
                     val parsedCard = parseCardShelfTopResult(card)
                     if (parsedCard.song != null && topSong == null) {
                         topSong = parsedCard.song
-                        if (filter == OnlineSearchFilter.VIDEOS) videos.add(parsedCard.song)
-                        else songs.add(parsedCard.song)
+                        songs.add(parsedCard.song)
                     }
                     if (parsedCard.artist != null && topArtist == null) {
                         topArtist = parsedCard.artist
@@ -281,7 +279,7 @@ class YtMusicClient @Inject constructor() {
                             ?.optJSONObject("musicResponsiveListItemRenderer") ?: continue
                         val parsed = parseResponsiveItem(listItem) ?: continue
                         parsed.song?.let {
-                            if (filter == OnlineSearchFilter.VIDEOS || shelfTitle.contains("video")) {
+                            if (shelfTitle.contains("video")) {
                                 videos.add(it)
                             } else {
                                 songs.add(it)
@@ -300,10 +298,7 @@ class YtMusicClient @Inject constructor() {
                         val listItem = items.optJSONObject(j)
                             ?.optJSONObject("musicResponsiveListItemRenderer") ?: continue
                         val parsed = parseResponsiveItem(listItem) ?: continue
-                        parsed.song?.let {
-                            if (filter == OnlineSearchFilter.VIDEOS) videos.add(it)
-                            else songs.add(it)
-                        }
+                        parsed.song?.let { songs.add(it) }
                         parsed.artist?.let { artists.add(it) }
                         parsed.playlist?.let { playlists.add(it) }
                     }

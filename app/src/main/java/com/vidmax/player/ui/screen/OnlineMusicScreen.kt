@@ -311,9 +311,6 @@ fun OnlineMusicScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val listState = rememberLazyListState()
-    var isTopBarVisible by remember { mutableStateOf(true) }
-    var previousIndex by remember { mutableIntStateOf(0) }
-    var previousScrollOffset by remember { mutableIntStateOf(0) }
 
     var isSearchOpen by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
@@ -327,20 +324,6 @@ fun OnlineMusicScreen(
     val isSearchMode = isSearchOpen || searchState.query.isNotBlank()
     val moodSpecs = rememberMoodTileSpecs()
     val focusChips = rememberFocusChips()
-
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collectLatest { (index, offset) ->
-                if (index > previousIndex || (index == previousIndex && offset > previousScrollOffset + 18)) {
-                    isTopBarVisible = false
-                } else if (index < previousIndex || (index == previousIndex && offset < previousScrollOffset - 18)) {
-                    isTopBarVisible = true
-                }
-                if (index == 0 && offset == 0) isTopBarVisible = true
-                previousIndex = index
-                previousScrollOffset = offset
-            }
-    }
 
     LaunchedEffect(isSearchOpen) {
         if (isSearchOpen) {
@@ -598,64 +581,58 @@ fun OnlineMusicScreen(
                 backgroundColor = colors.background,
                 backdrop = onlineBackdrop,
             )
-            AnimatedVisibility(
-                visible = isTopBarVisible || isSearchMode,
-                enter = expandVertically(animationSpec = tween(260)) + fadeIn(tween(260)),
-                exit = shrinkVertically(animationSpec = tween(220)) + fadeOut(tween(220)),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { if (it.height > 0) headerHeightPx = it.height }
+                    .statusBarsPadding(),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onSizeChanged { if ((isTopBarVisible || isSearchMode) && it.height > 0) headerHeightPx = it.height }
-                        .statusBarsPadding(),
-                ) {
-                    Crossfade(
-                        targetState = isSearchMode,
-                        animationSpec = tween(200, easing = FastOutSlowInEasing),
-                        label = "headerToggle",
-                    ) { showSearchBar ->
-                        if (showSearchBar) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                OnlineSearchHeaderBar(
+                Crossfade(
+                    targetState = isSearchMode,
+                    animationSpec = tween(200, easing = FastOutSlowInEasing),
+                    label = "headerToggle",
+                ) { showSearchBar ->
+                    if (showSearchBar) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            OnlineSearchHeaderBar(
+                                backdrop = onlineBackdrop,
+                                query = searchState.query,
+                                onQueryChange = { searchViewModel.onQueryChange(it) },
+                                onSubmit = {
+                                    searchViewModel.submitSearch()
+                                    focusManager.clearFocus()
+                                },
+                                onClear = { searchViewModel.clearSearch() },
+                                onBack = {
+                                    isSearchOpen = false
+                                    searchViewModel.clearSearch()
+                                    focusManager.clearFocus()
+                                },
+                                focusRequester = searchFocusRequester,
+                            )
+                            if (searchState.query.isNotBlank()) {
+                                SearchFilterChipsRow(
                                     backdrop = onlineBackdrop,
-                                    query = searchState.query,
-                                    onQueryChange = { searchViewModel.onQueryChange(it) },
-                                    onSubmit = {
-                                        searchViewModel.submitSearch()
-                                        focusManager.clearFocus()
-                                    },
-                                    onClear = { searchViewModel.clearSearch() },
-                                    onBack = {
-                                        isSearchOpen = false
-                                        searchViewModel.clearSearch()
-                                        focusManager.clearFocus()
-                                    },
-                                    focusRequester = searchFocusRequester,
-                                )
-                                if (searchState.query.isNotBlank()) {
-                                    SearchFilterChipsRow(
-                                        backdrop = onlineBackdrop,
-                                        selectedFilter = searchState.selectedFilter,
-                                        onFilterSelect = { searchViewModel.onFilterChange(it) },
-                                    )
-                                }
-                            }
-                        } else {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                ListenNowHeader(
-                                    backdrop = onlineBackdrop,
-                                    onSearchClick = { isSearchOpen = true },
-                                    onShuffleClick = handleSmartShuffle,
-                                    onProfileClick = { showProfileSheet = true },
-                                    onSettingsClick = onSettingsClick,
-                                )
-                                FocusMoodChipsRow(
-                                    backdrop = onlineBackdrop,
-                                    chips = focusChips,
-                                    selectedKey = selectedChipKey,
-                                    onChipClick = handleFocusChipClick,
+                                    selectedFilter = searchState.selectedFilter,
+                                    onFilterSelect = { searchViewModel.onFilterChange(it) },
                                 )
                             }
+                        }
+                    } else {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            ListenNowHeader(
+                                backdrop = onlineBackdrop,
+                                onSearchClick = { isSearchOpen = true },
+                                onShuffleClick = handleSmartShuffle,
+                                onProfileClick = { showProfileSheet = true },
+                                onSettingsClick = onSettingsClick,
+                            )
+                            FocusMoodChipsRow(
+                                backdrop = onlineBackdrop,
+                                chips = focusChips,
+                                selectedKey = selectedChipKey,
+                                onChipClick = handleFocusChipClick,
+                            )
                         }
                     }
                 }
@@ -1076,7 +1053,6 @@ private fun SearchFilterChipsRow(
     val filters = listOf(
         OnlineSearchFilter.ALL to stringResource(R.string.oms_filter_all),
         OnlineSearchFilter.SONGS to stringResource(R.string.oms_filter_songs),
-        OnlineSearchFilter.VIDEOS to stringResource(R.string.oms_filter_videos),
         OnlineSearchFilter.ARTISTS to stringResource(R.string.oms_filter_artists),
         OnlineSearchFilter.PLAYLISTS to stringResource(R.string.oms_filter_playlists),
     )
@@ -2785,7 +2761,6 @@ private fun OnlineSearchContent(
 
             // Songs
             val songList = when (searchState.selectedFilter) {
-                OnlineSearchFilter.VIDEOS -> emptyList()
                 OnlineSearchFilter.ARTISTS -> emptyList()
                 OnlineSearchFilter.PLAYLISTS -> emptyList()
                 else -> searchState.searchResults.ifEmpty { searchState.instantHits }
@@ -2802,27 +2777,6 @@ private fun OnlineSearchContent(
                             isPlayingThis = song.videoId == activeVideoId,
                             onClick = { onSongClick(song) },
                             onMore = { onSongMore(song) },
-                        )
-                    }
-                }
-            }
-
-            // Videos
-            val videoList = if (searchState.selectedFilter == OnlineSearchFilter.VIDEOS || searchState.selectedFilter == OnlineSearchFilter.ALL) {
-                searchState.videoResults
-            } else emptyList()
-            if (videoList.isNotEmpty()) {
-                item(key = "hdr_videos") {
-                    SectionHeaderRow(title = stringResource(R.string.oms_search_videos))
-                }
-                items(videoList, key = { "sr_vid_${it.videoId}" }) { video ->
-                    Box(modifier = Modifier.padding(horizontal = 12.dp)) {
-                        CompactTrackRow(
-                            song = video,
-                            rank = null,
-                            isPlayingThis = video.videoId == activeVideoId,
-                            onClick = { onSongClick(video) },
-                            onMore = { onSongMore(video) },
                         )
                     }
                 }
@@ -2927,7 +2881,7 @@ private fun OnlineSearchContent(
                 }
             }
 
-            if (!searchState.isSearching && songList.isEmpty() && videoList.isEmpty() && artistList.isEmpty() && plList.isEmpty() && searchState.suggestions.isEmpty()) {
+            if (!searchState.isSearching && songList.isEmpty() && artistList.isEmpty() && plList.isEmpty() && searchState.suggestions.isEmpty()) {
                 item(key = "search_empty") {
                     Box(
                         modifier = Modifier

@@ -63,6 +63,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -84,6 +85,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -92,6 +94,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -115,10 +119,82 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.abs
 
-private val ObsidianBlack = Color(0xFF07080B)
-private val SlateControl = Color(0xFF262C32)
-private val DockPillBase = Color(0xFF14181D)
-private val LyricsBg = Color(0xFF0A0D11)
+private data class OnlinePlayerPalette(
+    val isDark: Boolean,
+    val screenBg: Color,
+    val topWashColor: Color,
+    val midWashColor: Color,
+    val primaryAccent: Color,
+    val onPrimaryAccent: Color,
+    val activeContainer: Color,
+    val onActiveContainer: Color,
+    val controlSurface: Color,
+    val dockInactiveSurface: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val sheetContainer: Color,
+    val borderSubtle: Color,
+    val blurredImageAlpha: Float,
+)
+
+@Composable
+private fun rememberOnlinePlayerPalette(artTheme: ArtworkVisualTheme): OnlinePlayerPalette {
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+
+    val screenBg = colors.background
+    val topWashColor = if (isDark) {
+        if (artTheme.isLoaded) lerp(artTheme.primaryColor, colors.primaryContainer, 0.25f)
+        else colors.primaryContainer
+    } else {
+        if (artTheme.isLoaded) lerp(artTheme.pastelAccentColor, colors.primaryContainer, 0.45f)
+        else colors.primaryContainer
+    }
+    val midWashColor = if (isDark) {
+        if (artTheme.isLoaded) lerp(artTheme.deepScrimColor, colors.background, 0.45f)
+        else lerp(colors.surfaceContainerLow, colors.background, 0.5f)
+    } else {
+        lerp(colors.primaryContainer, colors.background, 0.60f)
+    }
+    val primaryAccent = if (isDark) {
+        if (artTheme.isLoaded) lerp(artTheme.pastelAccentColor, colors.primary, 0.28f)
+        else colors.primary
+    } else {
+        if (artTheme.isLoaded) lerp(artTheme.buttonAccentColor, colors.primary, 0.45f)
+        else colors.primary
+    }
+    val onPrimaryAccent = if (primaryAccent.luminance() > 0.42f) Color(0xFF14161C) else Color.White
+    val activeContainer = if (isDark) {
+        if (artTheme.isLoaded) lerp(artTheme.actionContainerColor, colors.primaryContainer, 0.30f)
+        else colors.primaryContainer
+    } else {
+        if (artTheme.isLoaded) lerp(artTheme.pastelAccentColor.copy(alpha = 0.40f), colors.primaryContainer, 0.55f)
+        else colors.primaryContainer
+    }
+    val onActiveContainer = primaryAccent
+    val controlSurface = lerp(colors.surfaceContainerHigh, activeContainer, if (isDark) 0.22f else 0.16f)
+    val dockInactiveSurface = lerp(colors.surfaceContainer, activeContainer, if (isDark) 0.16f else 0.10f)
+    val borderSubtle = colors.outlineVariant.copy(alpha = if (isDark) 0.32f else 0.50f)
+    val blurredImageAlpha = if (isDark) 0.34f else 0.22f
+
+    return OnlinePlayerPalette(
+        isDark = isDark,
+        screenBg = screenBg,
+        topWashColor = topWashColor,
+        midWashColor = midWashColor,
+        primaryAccent = primaryAccent,
+        onPrimaryAccent = onPrimaryAccent,
+        activeContainer = activeContainer,
+        onActiveContainer = onActiveContainer,
+        controlSurface = controlSurface,
+        dockInactiveSurface = dockInactiveSurface,
+        textPrimary = colors.onBackground,
+        textSecondary = colors.onSurfaceVariant,
+        sheetContainer = colors.surfaceContainerLow,
+        borderSubtle = borderSubtle,
+        blurredImageAlpha = blurredImageAlpha,
+    )
+}
 
 private fun formatPlayerMs(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
@@ -212,11 +288,12 @@ fun OnlineMusicPlayerScreen(
             actionContainerColor = animActionBg,
         )
     }
+    val palette = rememberOnlinePlayerPalette(resolvedTheme)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack),
+            .background(palette.screenBg),
     ) {
         AnimatedContent(
             targetState = showLyricsView,
@@ -229,7 +306,7 @@ fun OnlineMusicPlayerScreen(
                 ImmersiveSyncedLyricsView(
                     song = song,
                     state = state,
-                    theme = resolvedTheme,
+                    palette = palette,
                     onBackToCover = { showLyricsView = false },
                     onTogglePlayPause = { playerViewModel.togglePlayPause() },
                     onSeekTo = { playerViewModel.seekTo(it) },
@@ -241,6 +318,7 @@ fun OnlineMusicPlayerScreen(
                     song = song,
                     state = state,
                     theme = resolvedTheme,
+                    palette = palette,
                     onMinimize = onBack,
                     onTogglePlayPause = { playerViewModel.togglePlayPause() },
                     onPrevious = { playerViewModel.playPreviousOnlineSong() },
@@ -261,7 +339,7 @@ fun OnlineMusicPlayerScreen(
             OnlineQueueSheet(
                 queue = state.queue,
                 currentIndex = state.queueIndex,
-                theme = resolvedTheme,
+                palette = palette,
                 onDismiss = { showQueueSheet = false },
                 onSelectIndex = { idx ->
                     playerViewModel.playSongFromQueue(idx)
@@ -280,7 +358,7 @@ fun OnlineMusicPlayerScreen(
             OnlinePlayerOptionsSheet(
                 song = song,
                 state = state,
-                theme = resolvedTheme,
+                palette = palette,
                 onDismiss = { showOptionsSheet = false },
                 onSpeedSelect = { playerViewModel.setPlaybackSpeed(it) },
                 onSleepTimerSelect = { mins, endOfTrack ->
@@ -309,6 +387,7 @@ private fun ExpressiveCoverPlayerView(
     song: SongItem,
     state: OnlinePlayerUiState,
     theme: ArtworkVisualTheme,
+    palette: OnlinePlayerPalette,
     onMinimize: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onPrevious: () -> Unit,
@@ -344,12 +423,11 @@ private fun ExpressiveCoverPlayerView(
     var dragAccum by remember(song.videoId) { mutableFloatStateOf(0f) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Warm artwork-matched top glow fading seamlessly into deep obsidian black
+        // Full-screen clipped artwork wash fading seamlessly into the app theme background
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.68f)
-                .align(Alignment.TopCenter),
+                .fillMaxSize()
+                .clipToBounds(),
         ) {
             val bmp = theme.blurredBitmap
             if (bmp != null) {
@@ -360,8 +438,8 @@ private fun ExpressiveCoverPlayerView(
                     filterQuality = FilterQuality.High,
                     modifier = Modifier
                         .fillMaxSize()
-                        .scale(1.35f)
-                        .alpha(0.45f),
+                        .scale(1.28f)
+                        .alpha(palette.blurredImageAlpha),
                 )
             }
             Box(
@@ -369,10 +447,10 @@ private fun ExpressiveCoverPlayerView(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to theme.primaryColor.copy(alpha = 0.78f),
-                            0.46f to theme.deepScrimColor.copy(alpha = 0.92f),
-                            0.78f to ObsidianBlack,
-                            1.0f to ObsidianBlack,
+                            0.0f to palette.topWashColor.copy(alpha = if (palette.isDark) 0.66f else 0.62f),
+                            0.40f to palette.midWashColor.copy(alpha = 0.86f),
+                            0.74f to palette.screenBg.copy(alpha = 0.96f),
+                            1.0f to palette.screenBg,
                         )
                     ),
             )
@@ -397,7 +475,7 @@ private fun ExpressiveCoverPlayerView(
                     Icon(
                         painter = painterResource(R.drawable.ic_tabler_chevron_down),
                         contentDescription = "Minimize",
-                        tint = Color.White.copy(alpha = 0.85f),
+                        tint = palette.textPrimary.copy(alpha = 0.88f),
                         modifier = Modifier.size(26.dp),
                     )
                 }
@@ -410,14 +488,14 @@ private fun ExpressiveCoverPlayerView(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 1.6.sp,
-                        color = Color.White.copy(alpha = 0.94f),
+                        color = palette.textPrimary.copy(alpha = 0.94f),
                         maxLines = 1,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "$sourceText  •  ${song.artist}",
                         fontSize = 12.5.sp,
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = palette.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -427,13 +505,13 @@ private fun ExpressiveCoverPlayerView(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(theme.actionContainerColor)
+                                .background(palette.activeContainer)
                                 .padding(horizontal = 7.dp, vertical = 3.dp),
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_tabler_clock),
                                 contentDescription = "Sleep timer",
-                                tint = theme.pastelAccentColor,
+                                tint = palette.onActiveContainer,
                                 modifier = Modifier.size(13.dp),
                             )
                         }
@@ -441,14 +519,14 @@ private fun ExpressiveCoverPlayerView(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(theme.actionContainerColor)
+                                .background(palette.activeContainer)
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
                             Text(
                                 text = formatTimerBadge(state.sleepTimerRemainingSec),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = theme.pastelAccentColor,
+                                color = palette.onActiveContainer,
                             )
                         }
                     }
@@ -466,11 +544,11 @@ private fun ExpressiveCoverPlayerView(
                     .shadow(
                         elevation = 28.dp,
                         shape = RoundedCornerShape(22.dp),
-                        ambientColor = theme.primaryColor.copy(alpha = 0.55f),
-                        spotColor = Color.Black.copy(alpha = 0.7f),
+                        ambientColor = palette.topWashColor.copy(alpha = 0.45f),
+                        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.65f else 0.25f),
                     )
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFF1A1D24))
+                    .background(palette.controlSurface)
                     .pointerInput(song.videoId) {
                         detectHorizontalDragGestures(
                             onDragStart = { dragAccum = 0f },
@@ -513,7 +591,7 @@ private fun ExpressiveCoverPlayerView(
                         text = song.title,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = palette.textPrimary,
                         maxLines = 1,
                         modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
                     )
@@ -521,7 +599,7 @@ private fun ExpressiveCoverPlayerView(
                     Text(
                         text = song.artist,
                         fontSize = 15.sp,
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = palette.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -533,7 +611,7 @@ private fun ExpressiveCoverPlayerView(
                         modifier = Modifier
                             .size(width = 46.dp, height = 42.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(theme.actionContainerColor)
+                            .background(palette.activeContainer)
                             .clickable(enabled = state.downloadStatus != OnlineDownloadStatus.DOWNLOADING) {
                                 onDownload()
                             },
@@ -544,8 +622,8 @@ private fun ExpressiveCoverPlayerView(
                                 CircularProgressIndicator(
                                     progress = { state.downloadProgress.coerceIn(0.05f, 1f) },
                                     modifier = Modifier.size(20.dp),
-                                    color = theme.pastelAccentColor,
-                                    trackColor = theme.pastelAccentColor.copy(alpha = 0.22f),
+                                    color = palette.onActiveContainer,
+                                    trackColor = palette.onActiveContainer.copy(alpha = 0.22f),
                                     strokeWidth = 2.5.dp,
                                 )
                             }
@@ -553,7 +631,7 @@ private fun ExpressiveCoverPlayerView(
                                 Icon(
                                     painter = painterResource(R.drawable.ic_tabler_check),
                                     contentDescription = "Saved",
-                                    tint = theme.pastelAccentColor,
+                                    tint = palette.onActiveContainer,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -561,7 +639,7 @@ private fun ExpressiveCoverPlayerView(
                                 Icon(
                                     painter = painterResource(R.drawable.ic_tabler_download),
                                     contentDescription = "Download",
-                                    tint = theme.pastelAccentColor,
+                                    tint = palette.onActiveContainer,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -573,7 +651,7 @@ private fun ExpressiveCoverPlayerView(
                         modifier = Modifier
                             .size(width = 46.dp, height = 42.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(theme.actionContainerColor)
+                            .background(palette.activeContainer)
                             .clickable(onClick = onToggleFavorite),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -583,7 +661,7 @@ private fun ExpressiveCoverPlayerView(
                                 else R.drawable.ic_tabler_heart
                             ),
                             contentDescription = "Favorite",
-                            tint = theme.pastelAccentColor,
+                            tint = palette.onActiveContainer,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -596,7 +674,9 @@ private fun ExpressiveCoverPlayerView(
             ExpressivePillScrubber(
                 positionMs = state.position,
                 durationMs = state.duration,
-                accentColor = theme.pastelAccentColor,
+                accentColor = palette.primaryAccent,
+                timeTextColor = palette.textSecondary,
+                unplayedTrackAlpha = if (palette.isDark) 0.20f else 0.24f,
                 onSeekTo = onSeekTo,
             )
 
@@ -612,14 +692,14 @@ private fun ExpressiveCoverPlayerView(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(CircleShape)
-                        .background(SlateControl)
+                        .background(palette.controlSurface)
                         .clickable(onClick = onPrevious),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_tabler_player_skip_back),
                         contentDescription = "Previous",
-                        tint = Color.White,
+                        tint = palette.textPrimary,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -629,20 +709,20 @@ private fun ExpressiveCoverPlayerView(
                         .weight(1f)
                         .height(70.dp)
                         .clip(RoundedCornerShape(playCorner))
-                        .background(theme.pastelAccentColor)
+                        .background(palette.primaryAccent)
                         .clickable(onClick = onTogglePlayPause),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (state.isLoadingStream) {
                         LoadingIndicator(
-                            color = theme.onPastelAccentColor,
+                            color = palette.onPrimaryAccent,
                             modifier = Modifier.size(28.dp),
                         )
                     } else {
                         Icon(
                             painter = painterResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
                             contentDescription = "Play/Pause",
-                            tint = theme.onPastelAccentColor,
+                            tint = palette.onPrimaryAccent,
                             modifier = Modifier.size(28.dp),
                         )
                     }
@@ -652,14 +732,14 @@ private fun ExpressiveCoverPlayerView(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(CircleShape)
-                        .background(SlateControl)
+                        .background(palette.controlSurface)
                         .clickable(onClick = onNext),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_tabler_player_skip_forward),
                         contentDescription = "Next",
-                        tint = Color.White,
+                        tint = palette.textPrimary,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -680,8 +760,10 @@ private fun ExpressiveCoverPlayerView(
                     iconRes = R.drawable.ic_tabler_typography,
                     contentDescription = stringResource(R.string.omp_lyrics_title),
                     active = hasLyrics,
-                    activeBg = theme.actionContainerColor,
-                    activeTint = theme.pastelAccentColor,
+                    activeBg = palette.activeContainer,
+                    activeTint = palette.onActiveContainer,
+                    inactiveBg = palette.dockInactiveSurface,
+                    inactiveTint = palette.textPrimary.copy(alpha = 0.85f),
                     onClick = onOpenLyrics,
                     modifier = Modifier.weight(1f),
                 )
@@ -689,8 +771,10 @@ private fun ExpressiveCoverPlayerView(
                     iconRes = R.drawable.ic_tabler_arrows_shuffle,
                     contentDescription = "Shuffle",
                     active = state.isShuffleEnabled,
-                    activeBg = theme.actionContainerColor,
-                    activeTint = theme.pastelAccentColor,
+                    activeBg = palette.activeContainer,
+                    activeTint = palette.onActiveContainer,
+                    inactiveBg = palette.dockInactiveSurface,
+                    inactiveTint = palette.textPrimary.copy(alpha = 0.85f),
                     onClick = onToggleShuffle,
                     modifier = Modifier.weight(1f),
                 )
@@ -702,8 +786,10 @@ private fun ExpressiveCoverPlayerView(
                     },
                     contentDescription = "Repeat",
                     active = state.repeatMode != OnlineRepeatMode.OFF,
-                    activeBg = theme.actionContainerColor,
-                    activeTint = theme.pastelAccentColor,
+                    activeBg = palette.activeContainer,
+                    activeTint = palette.onActiveContainer,
+                    inactiveBg = palette.dockInactiveSurface,
+                    inactiveTint = palette.textPrimary.copy(alpha = 0.85f),
                     onClick = onCycleRepeat,
                     modifier = Modifier.weight(1f),
                 )
@@ -711,8 +797,10 @@ private fun ExpressiveCoverPlayerView(
                     iconRes = R.drawable.ic_tabler_playlist,
                     contentDescription = stringResource(R.string.mps_queue),
                     active = false,
-                    activeBg = theme.actionContainerColor,
-                    activeTint = theme.pastelAccentColor,
+                    activeBg = palette.activeContainer,
+                    activeTint = palette.onActiveContainer,
+                    inactiveBg = palette.dockInactiveSurface,
+                    inactiveTint = palette.textPrimary.copy(alpha = 0.85f),
                     onClick = onOpenQueue,
                     modifier = Modifier.weight(1f),
                 )
@@ -720,14 +808,14 @@ private fun ExpressiveCoverPlayerView(
                     modifier = Modifier
                         .size(46.dp)
                         .clip(CircleShape)
-                        .background(SlateControl)
+                        .background(palette.controlSurface)
                         .clickable(onClick = onOpenOptions),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_tabler_dots_vertical),
                         contentDescription = "More options",
-                        tint = Color.White,
+                        tint = palette.textPrimary,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -743,6 +831,8 @@ private fun DockPillButton(
     active: Boolean,
     activeBg: Color,
     activeTint: Color,
+    inactiveBg: Color,
+    inactiveTint: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -750,14 +840,14 @@ private fun DockPillButton(
         modifier = modifier
             .height(46.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(if (active) activeBg else DockPillBase)
+            .background(if (active) activeBg else inactiveBg)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(iconRes),
             contentDescription = contentDescription,
-            tint = if (active) activeTint else Color.White.copy(alpha = 0.85f),
+            tint = if (active) activeTint else inactiveTint,
             modifier = Modifier.size(20.dp),
         )
     }
@@ -768,6 +858,8 @@ private fun ExpressivePillScrubber(
     positionMs: Long,
     durationMs: Long,
     accentColor: Color,
+    timeTextColor: Color,
+    unplayedTrackAlpha: Float,
     onSeekTo: (Long) -> Unit,
 ) {
     val safeDuration = durationMs.coerceAtLeast(1L)
@@ -839,7 +931,7 @@ private fun ExpressivePillScrubber(
             val rightStart = (thumbX + gap).coerceAtMost(w)
             if (w - rightStart > 2f) {
                 drawRoundRect(
-                    color = accentColor.copy(alpha = 0.20f),
+                    color = accentColor.copy(alpha = unplayedTrackAlpha),
                     topLeft = Offset(rightStart, trackTop),
                     size = Size(w - rightStart, trackH),
                     cornerRadius = radius,
@@ -871,12 +963,12 @@ private fun ExpressivePillScrubber(
             Text(
                 text = formatPlayerMs(displayPosMs),
                 fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.62f),
+                color = timeTextColor,
             )
             Text(
                 text = if (durationMs > 0L) formatPlayerMs(durationMs) else "--:--",
                 fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.62f),
+                color = timeTextColor,
             )
         }
     }
@@ -890,7 +982,7 @@ private fun ExpressivePillScrubber(
 private fun ImmersiveSyncedLyricsView(
     song: SongItem,
     state: OnlinePlayerUiState,
-    theme: ArtworkVisualTheme,
+    palette: OnlinePlayerPalette,
     onBackToCover: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -918,7 +1010,7 @@ private fun ImmersiveSyncedLyricsView(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(LyricsBg),
+            .background(palette.screenBg),
     ) {
         // Subtle ambient color tint wash behind lyrics
         Box(
@@ -926,9 +1018,9 @@ private fun ImmersiveSyncedLyricsView(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to theme.deepScrimColor.copy(alpha = 0.65f),
-                        0.45f to LyricsBg,
-                        1.0f to ObsidianBlack,
+                        0.0f to palette.midWashColor.copy(alpha = if (palette.isDark) 0.72f else 0.60f),
+                        0.45f to palette.screenBg,
+                        1.0f to palette.screenBg,
                     )
                 ),
         )
@@ -938,12 +1030,12 @@ private fun ImmersiveSyncedLyricsView(
             state.isLoadingLyrics -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        LoadingIndicator(color = theme.pastelAccentColor)
+                        LoadingIndicator(color = palette.primaryAccent)
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = stringResource(R.string.omp_lyrics_loading),
                             fontSize = 14.sp,
-                            color = Color.White.copy(alpha = 0.72f),
+                            color = palette.textSecondary,
                         )
                     }
                 }
@@ -961,9 +1053,9 @@ private fun ImmersiveSyncedLyricsView(
                         val isActive = idx == activeIdx
                         val textColor by animateColorAsState(
                             targetValue = when {
-                                isActive -> theme.pastelAccentColor
-                                distance == 1 -> Color.White.copy(alpha = 0.36f)
-                                else -> Color.White.copy(alpha = 0.18f)
+                                isActive -> palette.primaryAccent
+                                distance == 1 -> palette.textPrimary.copy(alpha = 0.40f)
+                                else -> palette.textPrimary.copy(alpha = 0.20f)
                             },
                             animationSpec = tween(280),
                             label = "lyricColor",
@@ -1003,7 +1095,7 @@ private fun ImmersiveSyncedLyricsView(
                         fontSize = 20.sp,
                         lineHeight = 32.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color.White.copy(alpha = 0.86f),
+                        color = palette.textPrimary.copy(alpha = 0.88f),
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -1014,14 +1106,14 @@ private fun ImmersiveSyncedLyricsView(
                         Icon(
                             painter = painterResource(R.drawable.ic_tabler_typography),
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.35f),
+                            tint = palette.textPrimary.copy(alpha = 0.35f),
                             modifier = Modifier.size(44.dp),
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = stringResource(R.string.omp_lyrics_empty),
                             fontSize = 15.sp,
-                            color = Color.White.copy(alpha = 0.65f),
+                            color = palette.textSecondary,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -1029,13 +1121,13 @@ private fun ImmersiveSyncedLyricsView(
                             Icon(
                                 painter = painterResource(R.drawable.ic_tabler_refresh),
                                 contentDescription = null,
-                                tint = theme.pastelAccentColor,
+                                tint = palette.primaryAccent,
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = stringResource(R.string.omp_retry_lyrics),
-                                color = theme.pastelAccentColor,
+                                color = palette.primaryAccent,
                             )
                         }
                     }
@@ -1053,8 +1145,8 @@ private fun ImmersiveSyncedLyricsView(
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(Color(0xFF21272D).copy(alpha = 0.92f))
-                    .border(0.6.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                    .background(palette.controlSurface.copy(alpha = 0.94f))
+                    .border(0.6.dp, palette.borderSubtle, CircleShape)
                     .clickable(onClick = onBackToCover)
                     .padding(start = 8.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1068,26 +1160,26 @@ private fun ImmersiveSyncedLyricsView(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.25f)),
+                        .background(palette.dockInactiveSurface),
                 )
                 Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = song.title,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = palette.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = song.artist,
                         fontSize = 11.5.sp,
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = palette.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                MiniEqualizerBars(isPlaying = state.isPlaying, color = theme.pastelAccentColor)
+                MiniEqualizerBars(isPlaying = state.isPlaying, color = palette.primaryAccent)
             }
         }
 
@@ -1105,14 +1197,14 @@ private fun ImmersiveSyncedLyricsView(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(SlateControl)
+                    .background(palette.controlSurface)
                     .clickable(onClick = onBackToCover),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_tabler_arrow_left),
                     contentDescription = "Back",
-                    tint = Color.White,
+                    tint = palette.textPrimary,
                     modifier = Modifier.size(21.dp),
                 )
             }
@@ -1121,14 +1213,14 @@ private fun ImmersiveSyncedLyricsView(
                 modifier = Modifier
                     .size(64.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(theme.pastelAccentColor)
+                    .background(palette.primaryAccent)
                     .clickable(onClick = onTogglePlayPause),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
                     contentDescription = "Play/Pause",
-                    tint = theme.onPastelAccentColor,
+                    tint = palette.onPrimaryAccent,
                     modifier = Modifier.size(26.dp),
                 )
             }
@@ -1137,14 +1229,14 @@ private fun ImmersiveSyncedLyricsView(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(SlateControl)
+                    .background(palette.controlSurface)
                     .clickable(onClick = onOpenOptions),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_tabler_dots_vertical),
                     contentDescription = "More",
-                    tint = Color.White,
+                    tint = palette.textPrimary,
                     modifier = Modifier.size(21.dp),
                 )
             }
@@ -1205,7 +1297,7 @@ private fun MiniEqualizerBars(
 private fun OnlineQueueSheet(
     queue: List<SongItem>,
     currentIndex: Int,
-    theme: ArtworkVisualTheme,
+    palette: OnlinePlayerPalette,
     onDismiss: () -> Unit,
     onSelectIndex: (Int) -> Unit,
     onRemoveIndex: (Int) -> Unit,
@@ -1214,8 +1306,8 @@ private fun OnlineQueueSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF13161B),
-        contentColor = Color.White,
+        containerColor = palette.sheetContainer,
+        contentColor = palette.textPrimary,
     ) {
         Column(
             modifier = Modifier
@@ -1232,11 +1324,11 @@ private fun OnlineQueueSheet(
                     text = stringResource(R.string.mps_up_next),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
+                    color = palette.textPrimary,
                 )
                 Surface(
                     shape = CircleShape,
-                    color = theme.actionContainerColor,
+                    color = palette.activeContainer,
                     modifier = Modifier.clickable(onClick = onStartRadio),
                 ) {
                     Row(
@@ -1247,14 +1339,14 @@ private fun OnlineQueueSheet(
                         Icon(
                             painter = painterResource(R.drawable.ic_tabler_broadcast),
                             contentDescription = null,
-                            tint = theme.pastelAccentColor,
+                            tint = palette.onActiveContainer,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
                             text = stringResource(R.string.omp_start_fresh_radio),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = theme.pastelAccentColor,
+                            color = palette.onActiveContainer,
                         )
                     }
                 }
@@ -1264,7 +1356,7 @@ private fun OnlineQueueSheet(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         text = stringResource(R.string.mps_queue_empty),
-                        color = Color.White.copy(alpha = 0.55f),
+                        color = palette.textSecondary,
                     )
                 }
             } else {
@@ -1280,7 +1372,7 @@ private fun OnlineQueueSheet(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
-                                    if (isCurrent) theme.actionContainerColor.copy(alpha = 0.72f)
+                                    if (isCurrent) palette.activeContainer.copy(alpha = if (palette.isDark) 0.72f else 0.85f)
                                     else Color.Transparent
                                 )
                                 .clickable { onSelectIndex(idx) }
@@ -1295,7 +1387,7 @@ private fun OnlineQueueSheet(
                                 modifier = Modifier
                                     .size(46.dp)
                                     .clip(RoundedCornerShape(9.dp))
-                                    .background(Color(0xFF1F242B)),
+                                    .background(palette.controlSurface),
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -1303,14 +1395,14 @@ private fun OnlineQueueSheet(
                                     text = item.title,
                                     fontSize = 14.sp,
                                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isCurrent) theme.pastelAccentColor else Color.White,
+                                    color = if (isCurrent) palette.primaryAccent else palette.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = item.artist,
                                     fontSize = 12.sp,
-                                    color = Color.White.copy(alpha = 0.62f),
+                                    color = palette.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -1320,12 +1412,12 @@ private fun OnlineQueueSheet(
                                     Icon(
                                         painter = painterResource(R.drawable.ic_tabler_x),
                                         contentDescription = "Remove",
-                                        tint = Color.White.copy(alpha = 0.45f),
+                                        tint = palette.textSecondary.copy(alpha = 0.72f),
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
                             } else {
-                                MiniEqualizerBars(isPlaying = true, color = theme.pastelAccentColor)
+                                MiniEqualizerBars(isPlaying = true, color = palette.primaryAccent)
                                 Spacer(modifier = Modifier.width(6.dp))
                             }
                         }
@@ -1341,7 +1433,7 @@ private fun OnlineQueueSheet(
 private fun OnlinePlayerOptionsSheet(
     song: SongItem,
     state: OnlinePlayerUiState,
-    theme: ArtworkVisualTheme,
+    palette: OnlinePlayerPalette,
     onDismiss: () -> Unit,
     onSpeedSelect: (Float) -> Unit,
     onSleepTimerSelect: (Int, Boolean) -> Unit,
@@ -1356,8 +1448,8 @@ private fun OnlinePlayerOptionsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF13161B),
-        contentColor = Color.White,
+        containerColor = palette.sheetContainer,
+        contentColor = palette.textPrimary,
     ) {
         Column(
             modifier = Modifier
@@ -1370,7 +1462,7 @@ private fun OnlinePlayerOptionsSheet(
                 text = stringResource(R.string.omp_options_title),
                 fontSize = 19.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
+                color = palette.textPrimary,
             )
 
             // Playback Speed
@@ -1379,13 +1471,14 @@ private fun OnlinePlayerOptionsSheet(
                     Icon(
                         painter = painterResource(R.drawable.ic_tabler_gauge),
                         contentDescription = null,
-                        tint = theme.pastelAccentColor,
+                        tint = palette.primaryAccent,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
                         text = stringResource(R.string.omp_speed_title),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1393,7 +1486,7 @@ private fun OnlinePlayerOptionsSheet(
                         val selected = abs(state.playbackSpeed - spd) < 0.02f
                         Surface(
                             shape = CircleShape,
-                            color = if (selected) theme.pastelAccentColor else SlateControl,
+                            color = if (selected) palette.primaryAccent else palette.controlSurface,
                             modifier = Modifier
                                 .weight(1f)
                                 .clickable { onSpeedSelect(spd) },
@@ -1402,7 +1495,7 @@ private fun OnlinePlayerOptionsSheet(
                                 text = "${spd}x",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (selected) theme.onPastelAccentColor else Color.White,
+                                color = if (selected) palette.onPrimaryAccent else palette.textPrimary,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(vertical = 8.dp),
                             )
@@ -1417,13 +1510,14 @@ private fun OnlinePlayerOptionsSheet(
                     Icon(
                         painter = painterResource(R.drawable.ic_tabler_clock),
                         contentDescription = null,
-                        tint = theme.pastelAccentColor,
+                        tint = palette.primaryAccent,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
                         text = stringResource(R.string.mps_dialog_sleep_timer_title),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
                     )
                 }
                 FlowRow(
@@ -1437,29 +1531,29 @@ private fun OnlinePlayerOptionsSheet(
                         val selected = isOffSelected || isMinSelected
                         Surface(
                             shape = CircleShape,
-                            color = if (selected) theme.pastelAccentColor else SlateControl,
-                            border = if (selected) null else BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)),
+                            color = if (selected) palette.primaryAccent else palette.controlSurface,
+                            border = if (selected) null else BorderStroke(0.6.dp, palette.borderSubtle),
                             modifier = Modifier.clickable { onSleepTimerSelect(mins, false) },
                         ) {
                             Text(
                                 text = if (mins == 0) stringResource(R.string.mps_timer_off) else "${mins}m",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (selected) theme.onPastelAccentColor else Color.White,
+                                color = if (selected) palette.onPrimaryAccent else palette.textPrimary,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                             )
                         }
                     }
                     Surface(
                         shape = CircleShape,
-                        color = if (state.sleepAfterCurrentTrack) theme.pastelAccentColor else SlateControl,
+                        color = if (state.sleepAfterCurrentTrack) palette.primaryAccent else palette.controlSurface,
                         modifier = Modifier.clickable { onSleepTimerSelect(0, true) },
                     ) {
                         Text(
                             text = stringResource(R.string.omp_sleep_end_of_track),
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (state.sleepAfterCurrentTrack) theme.onPastelAccentColor else Color.White,
+                            color = if (state.sleepAfterCurrentTrack) palette.onPrimaryAccent else palette.textPrimary,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                         )
                     }
@@ -1471,7 +1565,7 @@ private fun OnlinePlayerOptionsSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(SlateControl.copy(alpha = 0.65f))
+                    .background(palette.controlSurface.copy(alpha = if (palette.isDark) 0.65f else 0.85f))
                     .clickable(onClick = onToggleBoost)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1481,43 +1575,47 @@ private fun OnlinePlayerOptionsSheet(
                     Icon(
                         painter = painterResource(R.drawable.ic_tabler_volume),
                         contentDescription = null,
-                        tint = if (state.isBoostEnabled) theme.pastelAccentColor else Color.White,
+                        tint = if (state.isBoostEnabled) palette.primaryAccent else palette.textPrimary,
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
                         text = stringResource(R.string.omp_audio_boost),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
                     )
                 }
                 Switch(
                     checked = state.isBoostEnabled,
                     onCheckedChange = { onToggleBoost() },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = theme.onPastelAccentColor,
-                        checkedTrackColor = theme.pastelAccentColor,
+                        checkedThumbColor = palette.onPrimaryAccent,
+                        checkedTrackColor = palette.primaryAccent,
                     ),
                 )
             }
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            HorizontalDivider(color = palette.borderSubtle)
 
             OptionSheetItem(
                 iconRes = R.drawable.ic_tabler_broadcast,
                 label = stringResource(R.string.omp_start_fresh_radio),
-                tint = theme.pastelAccentColor,
+                tint = palette.primaryAccent,
+                textColor = palette.textPrimary,
                 onClick = onStartRadio,
             )
             OptionSheetItem(
                 iconRes = if (state.downloadStatus == OnlineDownloadStatus.SAVED) R.drawable.ic_tabler_check else R.drawable.ic_tabler_download,
                 label = stringResource(R.string.omp_download_action),
-                tint = theme.pastelAccentColor,
+                tint = palette.primaryAccent,
+                textColor = palette.textPrimary,
                 onClick = onDownload,
             )
             OptionSheetItem(
                 iconRes = R.drawable.ic_tabler_share,
                 label = stringResource(R.string.oms_action_share_song),
-                tint = Color.White,
+                tint = palette.textPrimary,
+                textColor = palette.textPrimary,
                 onClick = onShare,
             )
         }
@@ -1529,6 +1627,7 @@ private fun OptionSheetItem(
     iconRes: Int,
     label: String,
     tint: Color,
+    textColor: Color,
     onClick: () -> Unit,
 ) {
     Row(
@@ -1550,7 +1649,7 @@ private fun OptionSheetItem(
             text = label,
             fontSize = 14.5.sp,
             fontWeight = FontWeight.Medium,
-            color = Color.White,
+            color = textColor,
         )
     }
 }
