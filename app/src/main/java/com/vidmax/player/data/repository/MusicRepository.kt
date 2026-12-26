@@ -104,6 +104,9 @@ class MusicRepository @Inject constructor(
             var artists = ytBundle.artists.distinctBy { it.channelId }
             val playlists = ytBundle.playlists.distinctBy { it.id }
 
+            if ((filter == OnlineSearchFilter.ALL || filter == OnlineSearchFilter.SONGS) && songs.isEmpty() && videos.isNotEmpty()) {
+                songs = videos
+            }
             if ((filter == OnlineSearchFilter.ALL || filter == OnlineSearchFilter.SONGS) && songs.size < 6) {
                 val npSongs = searchSongsNewPipe(query).getOrDefault(emptyList())
                 songs = (songs + npSongs).distinctBy { it.videoId }
@@ -117,7 +120,7 @@ class MusicRepository @Inject constructor(
                 topSong = topSong,
                 topArtist = ytBundle.topArtist,
                 songs = songs,
-                videos = videos,
+                videos = emptyList(),
                 artists = artists,
                 playlists = playlists,
             )

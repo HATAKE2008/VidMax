@@ -2,12 +2,10 @@ package com.vidmax.player.viewmodel
 
 import android.app.Application
 import android.app.RecoverableSecurityException
-import android.content.BroadcastReceiver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.media.AudioManager
 import android.media.MediaScannerConnection
@@ -18,7 +16,10 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -36,7 +37,9 @@ import com.vidmax.player.data.repository.M3uMetadataStore
 import com.vidmax.player.data.repository.M3uSourceStore
 import com.vidmax.player.data.repository.RecentPlayStore
 import com.vidmax.player.data.repository.VideoRepository
-import com.vidmax.player.service.AudioService
+import com.vidmax.player.service.PlaybackSessionBridge
+import com.vidmax.player.service.QueueForwardingPlayer
+import com.vidmax.player.ui.screen.AlbumArtRetriever
 import com.vidmax.player.ui.theme.AppFonts
 import com.vidmax.player.ui.theme.AppTheme
 import com.vidmax.player.utils.StorageAccess
@@ -131,6 +134,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
   // Audio Player Engine (ExoPlayer - Media3)
   private var exoPlayer: ExoPlayer? = null
+  private var offlineForwardingPlayer: QueueForwardingPlayer? = null
+  private var audioArtworkJob: Job? = null
   private var loudnessEnhancer: LoudnessEnhancer? = null
 
   private var isAudioLoaded: Boolean = false
@@ -716,23 +721,23 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
       }
 
-  private val audioReceiver: BroadcastReceiver =
-      object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-          when (intent?.action) {
-            "ACTION_TOGGLE" -> toggleAudio()
-            "ACTION_NEXT" -> playNextAudio()
-            "ACTION_PREVIOUS" -> playPreviousAudio()
-            "ACTION_STOP" -> stopAudioCompletely()
-          }
-        }
-      }
-
   init {
     prefs.registerOnSharedPreferenceChangeListener(prefListener)
 
-    exoPlayer =
-        ExoPlayer.Builder(application).build().apply { skipSilenceEnabled = _skipSilence.value }
+    val audioAttrs =
+        AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+    val player =
+        ExoPlayer.Builder(application)
+            .setAudioAttributes(audioAttrs, true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+            .apply { skipSilenceEnabled = _skipSilence.value }
+
+    exoPlayer = player
 
     // 🔥 Wire a fixed audio session at creation so the LoudnessEnhancer
     // (volume boost >100%) can always attach — Media3 reports
@@ -740,27 +745,25 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     // silently broke the music boost before.
     try {
       val sessionId: Int = audioManager.generateAudioSessionId()
-      exoPlayer?.setAudioSessionId(sessionId)
+      player.setAudioSessionId(sessionId)
       loudnessEnhancer = LoudnessEnhancer(sessionId)
     } catch (e: Exception) {
     }
 
+    offlineForwardingPlayer =
+        QueueForwardingPlayer(
+            player = player,
+            onNext = { playNextAudio(false) },
+            onPrevious = { playPreviousAudio() },
+            onStop = { stopAudioCompletely() },
+            fallbackMetadata = {
+              MediaMetadata.Builder()
+                  .setTitle(_recentlyPlayedTitle.value)
+                  .setArtist(_currentAudioArtist.value)
+                  .build()
+            })
+
     setupExoPlayerEvents()
-
-    val filter =
-        IntentFilter().apply {
-          addAction("ACTION_TOGGLE")
-          addAction("ACTION_NEXT")
-          addAction("ACTION_PREVIOUS")
-          addAction("ACTION_STOP")
-        }
-
-    androidx.core.content.ContextCompat.registerReceiver(
-        application,
-        audioReceiver,
-        filter,
-        androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
-    )
   }
 
   private fun executePlay() {
@@ -771,7 +774,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
   private fun executePause() {
     exoPlayer?.pause()
     audioProgressJob?.cancel()
-    updateNotification(_recentlyPlayedTitle.value, _currentAudioArtist.value, false)
   }
 
   private fun setupExoPlayerEvents() {
@@ -858,20 +860,16 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
-  private fun updateNotification(title: String, artist: String, isPlaying: Boolean) {
-    val intent =
-        Intent(getApplication(), AudioService::class.java).apply {
-          action = "UPDATE_NOTIFICATION"
-          putExtra("TITLE", title)
-          putExtra("ARTIST", artist)
-          putExtra("IS_PLAYING", isPlaying)
-          putExtra("FILE_PATH", _recentlyPlayedPath.value)
-        }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      getApplication<Application>().startForegroundService(intent)
-    } else {
-      getApplication<Application>().startService(intent)
+  private fun buildOfflineMetadata(
+      title: String,
+      artist: String,
+      artworkBytes: ByteArray? = null,
+  ): MediaMetadata {
+    val builder = MediaMetadata.Builder().setTitle(title).setArtist(artist)
+    if (artworkBytes != null && artworkBytes.isNotEmpty()) {
+      builder.setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
     }
+    return builder.build()
   }
 
   fun toggleFavorite(path: String) {
@@ -911,20 +909,47 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
   private fun playAudioInternal(title: String, artist: String, path: String) {
     try {
       val uri: Uri = if (path.startsWith("/")) Uri.fromFile(File(path)) else Uri.parse(path)
+      val item =
+          MediaItem.Builder()
+              .setUri(uri)
+              .setMediaId(path)
+              .setMediaMetadata(buildOfflineMetadata(title, artist))
+              .build()
 
-      exoPlayer?.stop()
-      exoPlayer?.clearMediaItems()
-      exoPlayer?.setMediaItem(MediaItem.fromUri(uri))
+      exoPlayer?.setMediaItem(item)
       exoPlayer?.prepare()
 
-      executePlay() 
+      executePlay()
 
       isAudioLoaded = true
       _currentAudioArtist.value = artist
 
       setRecentlyPlayedMusic(title, path)
       startAudioProgress()
-      updateNotification(title, artist, true)
+      offlineForwardingPlayer?.let { wrapped ->
+        PlaybackSessionBridge.activatePlayer(
+            context = getApplication(),
+            player = wrapped,
+            onStop = { stopAudioCompletely() })
+      }
+
+      audioArtworkJob?.cancel()
+      audioArtworkJob =
+          viewModelScope.launch {
+            val artBytes =
+                runCatching { AlbumArtRetriever.getArtwork(getApplication(), path) }.getOrNull()
+            if (artBytes != null &&
+                artBytes.isNotEmpty() &&
+                _recentlyPlayedPath.value == path) {
+              val currentItem = exoPlayer?.currentMediaItem ?: return@launch
+              val updatedItem =
+                  currentItem
+                      .buildUpon()
+                      .setMediaMetadata(buildOfflineMetadata(title, artist, artBytes))
+                      .build()
+              exoPlayer?.replaceMediaItem(0, updatedItem)
+            }
+          }
     } catch (e: Exception) {
       e.printStackTrace()
     }
@@ -957,7 +982,12 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     if (_audioPosition.value > 3000) {
       seekAudio(0)
       executePlay()
-      updateNotification(_recentlyPlayedTitle.value, _currentAudioArtist.value, true)
+      offlineForwardingPlayer?.let { wrapped ->
+        PlaybackSessionBridge.activatePlayer(
+            context = getApplication(),
+            player = wrapped,
+            onStop = { stopAudioCompletely() })
+      }
       return
     }
     if (_isShuffleEnabled.value) {
@@ -995,7 +1025,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
   fun pauseAudio() {
     exoPlayer?.let { player ->
       if (player.isPlaying) {
-        executePause() 
+        executePause()
       }
     }
   }
@@ -1003,7 +1033,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
   fun toggleAudio() {
     exoPlayer?.let { player ->
       if (player.isPlaying) {
-        executePause() 
+        executePause()
       } else {
         if (!isAudioLoaded && _recentlyPlayedPath.value.isNotEmpty()) {
           if (currentAudioIndex != -1 && currentAudioList.isNotEmpty()) {
@@ -1014,9 +1044,14 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 _recentlyPlayedTitle.value, _currentAudioArtist.value, _recentlyPlayedPath.value)
           }
         } else {
-          executePlay() 
+          offlineForwardingPlayer?.let { wrapped ->
+            PlaybackSessionBridge.activatePlayer(
+                context = getApplication(),
+                player = wrapped,
+                onStop = { stopAudioCompletely() })
+          }
+          executePlay()
           startAudioProgress()
-          updateNotification(_recentlyPlayedTitle.value, _currentAudioArtist.value, true)
         }
       }
     }
@@ -1028,11 +1063,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
   }
 
   private fun stopAudioCompletely() {
-    pauseAudio()
+    audioArtworkJob?.cancel()
+    audioProgressJob?.cancel()
     _isMiniPlayerVisible.value = false
-    val intent =
-        Intent(getApplication(), AudioService::class.java).apply { action = "STOP_SERVICE" }
-    getApplication<Application>().startService(intent)
+    PlaybackSessionBridge.deactivatePlayer(getApplication(), offlineForwardingPlayer)
+    exoPlayer?.pause()
+    exoPlayer?.stop()
+    exoPlayer?.clearMediaItems()
   }
 
   private fun startAudioProgress() {
@@ -1074,20 +1111,16 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
   override fun onCleared() {
     super.onCleared()
     prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
+    audioArtworkJob?.cancel()
     audioProgressJob?.cancel()
     sleepTimerJob?.cancel()
 
     try {
-      getApplication<Application>().unregisterReceiver(audioReceiver)
-    } catch (e: Exception) {}
-
-    try {
       _isMiniPlayerVisible.value = false
-      val intent =
-          Intent(getApplication(), AudioService::class.java).apply { action = "STOP_SERVICE" }
-      getApplication<Application>().startService(intent)
+      PlaybackSessionBridge.deactivatePlayer(getApplication(), offlineForwardingPlayer)
 
       exoPlayer?.release()
+      offlineForwardingPlayer = null
       loudnessEnhancer?.release()
     } catch (e: Exception) {
       e.printStackTrace()

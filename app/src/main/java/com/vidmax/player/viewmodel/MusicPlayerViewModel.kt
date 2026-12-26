@@ -2,9 +2,13 @@ package com.vidmax.player.viewmodel
 
 import android.app.Application
 import android.media.audiofx.LoudnessEnhancer
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -13,6 +17,9 @@ import com.vidmax.player.data.model.OnlineDownloadStatus
 import com.vidmax.player.data.model.OnlineRepeatMode
 import com.vidmax.player.data.model.SongItem
 import com.vidmax.player.data.repository.MusicRepository
+import com.vidmax.player.service.PlaybackSessionBridge
+import com.vidmax.player.service.QueueForwardingPlayer
+import com.vidmax.player.ui.components.resolveArtworkUrls
 import com.vidmax.player.utils.ErrorMessages
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -62,6 +69,7 @@ class MusicPlayerViewModel @Inject constructor(
     private var unshuffledQueue: List<SongItem> = emptyList()
 
     private var exoPlayer: ExoPlayer? = null
+    private var forwardingPlayer: QueueForwardingPlayer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var lastAudioSessionId: Int = 0
 
@@ -71,36 +79,66 @@ class MusicPlayerViewModel @Inject constructor(
     private var downloadJob: Job? = null
     private var isAppendingRadio = false
 
+    private fun buildCurrentMetadata(song: SongItem? = _uiState.value.currentSong): MediaMetadata {
+        if (song == null) return MediaMetadata.EMPTY
+        val (primaryArt, secondaryArt) = resolveArtworkUrls(song.videoId, song.thumbnailUrl)
+        val artUrl = primaryArt ?: secondaryArt
+        val builder = MediaMetadata.Builder()
+            .setTitle(song.title)
+            .setArtist(song.artist)
+            .setAlbumTitle(_uiState.value.sourceLabel)
+        if (!artUrl.isNullOrBlank()) {
+            runCatching { builder.setArtworkUri(Uri.parse(artUrl)) }
+        }
+        return builder.build()
+    }
+
     private fun getOrCreatePlayer(): ExoPlayer {
         if (exoPlayer == null) {
-            exoPlayer = ExoPlayer.Builder(getApplication()).build().apply {
-                addListener(object : Player.Listener {
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState == Player.STATE_READY) {
-                            _uiState.value = _uiState.value.copy(
-                                duration = duration.coerceAtLeast(0L)
-                            )
-                            applyBoostForSession(audioSessionId)
-                        } else if (playbackState == Player.STATE_ENDED) {
-                            handleTrackEnded()
+            val audioAttrs = AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build()
+            val player = ExoPlayer.Builder(getApplication())
+                .setAudioAttributes(audioAttrs, true)
+                .setHandleAudioBecomingNoisy(true)
+                .build()
+                .apply {
+                    addListener(object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == Player.STATE_READY) {
+                                _uiState.value = _uiState.value.copy(
+                                    duration = duration.coerceAtLeast(0L)
+                                )
+                                applyBoostForSession(audioSessionId)
+                            } else if (playbackState == Player.STATE_ENDED) {
+                                handleTrackEnded()
+                            }
                         }
-                    }
 
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
-                        if (isPlaying) startPositionTicker() else stopPositionTicker()
-                    }
+                        override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
+                            if (isPlaying) startPositionTicker() else stopPositionTicker()
+                        }
 
-                    override fun onPlayerError(error: PlaybackException) {
-                        stopPositionTicker()
-                        _uiState.value = _uiState.value.copy(
-                            isLoadingStream = false,
-                            isPlaying = false,
-                            error = ErrorMessages.friendly(error.localizedMessage),
-                        )
-                    }
-                })
-            }
+                        override fun onPlayerError(error: PlaybackException) {
+                            stopPositionTicker()
+                            _uiState.value = _uiState.value.copy(
+                                isLoadingStream = false,
+                                isPlaying = false,
+                                error = ErrorMessages.friendly(error.localizedMessage),
+                            )
+                        }
+                    })
+                }
+            exoPlayer = player
+            forwardingPlayer = QueueForwardingPlayer(
+                player = player,
+                onNext = { playNextOnlineSong() },
+                onPrevious = { playPreviousOnlineSong() },
+                onStop = { clearPlayer() },
+                fallbackMetadata = { buildCurrentMetadata() },
+            )
         }
         return exoPlayer!!
     }
@@ -569,13 +607,24 @@ class MusicPlayerViewModel @Inject constructor(
 
     private fun startPlayback(url: String) {
         val player = getOrCreatePlayer()
-        player.stop()
-        player.clearMediaItems()
-        player.setMediaItem(MediaItem.fromUri(url))
+        val song = _uiState.value.currentSong
+        val mediaItem = MediaItem.Builder()
+            .setUri(url)
+            .apply { if (song != null) setMediaId(song.videoId) }
+            .setMediaMetadata(buildCurrentMetadata(song))
+            .build()
+        player.setMediaItem(mediaItem)
         player.setPlaybackSpeed(_uiState.value.playbackSpeed)
         player.prepare()
         player.play()
         applyBoostForSession(player.audioSessionId)
+        forwardingPlayer?.let { wrapped ->
+            PlaybackSessionBridge.activatePlayer(
+                context = getApplication(),
+                player = wrapped,
+                onStop = { clearPlayer() },
+            )
+        }
         _uiState.value = _uiState.value.copy(
             resolvedStreamUrl = url,
             isLoadingStream = false,
@@ -587,7 +636,18 @@ class MusicPlayerViewModel @Inject constructor(
 
     fun togglePlayPause() {
         val player = exoPlayer ?: return
-        if (player.isPlaying) player.pause() else player.play()
+        if (player.isPlaying) {
+            player.pause()
+        } else {
+            forwardingPlayer?.let { wrapped ->
+                PlaybackSessionBridge.activatePlayer(
+                    context = getApplication(),
+                    player = wrapped,
+                    onStop = { clearPlayer() },
+                )
+            }
+            player.play()
+        }
     }
 
     fun seekTo(position: Long) {
@@ -621,6 +681,7 @@ class MusicPlayerViewModel @Inject constructor(
         sleepTimerJob = null
         lyricsJob?.cancel()
         lyricsJob = null
+        PlaybackSessionBridge.deactivatePlayer(getApplication(), forwardingPlayer)
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
         unshuffledQueue = emptyList()
@@ -633,9 +694,11 @@ class MusicPlayerViewModel @Inject constructor(
         sleepTimerJob?.cancel()
         lyricsJob?.cancel()
         downloadJob?.cancel()
+        PlaybackSessionBridge.deactivatePlayer(getApplication(), forwardingPlayer)
         runCatching { loudnessEnhancer?.release() }
         loudnessEnhancer = null
         exoPlayer?.release()
         exoPlayer = null
+        forwardingPlayer = null
     }
 }
