@@ -37,6 +37,28 @@ fun upgradeMusicArtworkUrl(url: String?): String? {
 }
 
 /**
+ * Resolves `(primaryUrl, secondaryUrl)` for a music track or cover URL,
+ * preferring crisp 1:1 square artwork (YouTube Music / Apple Music) over
+ * 16:9 ytimg thumbnails, and skipping lazy `am:` chart IDs.
+ */
+fun resolveArtworkUrls(videoId: String?, fallbackUrl: String?): Pair<String?, String?> {
+    val upgradedFallback = upgradeMusicArtworkUrl(fallbackUrl)
+    val isSquareMusicArt = upgradedFallback != null && (
+        upgradedFallback.contains("googleusercontent.com") ||
+            upgradedFallback.contains("mzstatic.com")
+        )
+    val ytId = videoId?.takeIf { !it.startsWith("am:") && it.length in 10..12 }
+
+    return if (isSquareMusicArt) {
+        upgradedFallback to ytId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+    } else {
+        val primary = ytId?.let { "https://i.ytimg.com/vi/$it/maxresdefault.jpg" } ?: upgradedFallback
+        val secondary = upgradedFallback ?: ytId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+        primary to secondary
+    }
+}
+
+/**
  * Music artwork loader — prefers crisp 1:1 square album covers (YouTube Music /
  * Apple Music) when available, otherwise falls back to YouTube maxresdefault ->
  * stored thumbnail -> hqdefault.
@@ -52,22 +74,7 @@ fun ArtworkImage(
     loadingPlaceholder: (@Composable () -> Unit)? = null,
     requestBuilder: (RequestBuilder<Drawable>) -> RequestBuilder<Drawable> = { it },
 ) {
-    val upgradedFallback = upgradeMusicArtworkUrl(fallbackUrl)
-    val isSquareMusicArt = upgradedFallback != null && (
-        upgradedFallback.contains("googleusercontent.com") ||
-            upgradedFallback.contains("mzstatic.com")
-        )
-    val ytId = videoId?.takeIf { !it.startsWith("am:") && it.length in 10..12 }
-
-    val primaryUrl: String?
-    val secondaryUrl: String?
-    if (isSquareMusicArt) {
-        primaryUrl = upgradedFallback
-        secondaryUrl = ytId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
-    } else {
-        primaryUrl = ytId?.let { "https://i.ytimg.com/vi/$it/maxresdefault.jpg" } ?: upgradedFallback
-        secondaryUrl = upgradedFallback ?: ytId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
-    }
+    val (primaryUrl, secondaryUrl) = resolveArtworkUrls(videoId, fallbackUrl)
     if (primaryUrl == null) return
 
     val fallbackOnError = secondaryUrl != null && secondaryUrl != primaryUrl

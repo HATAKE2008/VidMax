@@ -147,12 +147,21 @@ class MusicHomeViewModel @Inject constructor(
                     .distinctBy { it.videoId }
                     .filter { !RecommendationEngine.isArtistHidden(it.artist, hiddenArtists) }
 
-                // Choose up to 3 high-affinity user seeds (or top trending tracks on cold start)
-                val personalSeeds = (mostPlayed + favorites + recent)
+                // Choose up to 3 high-affinity user seeds, preferring distinct primary artists
+                // so Daily Mix 1 & Daily Mix 2 don't share the same lead cover artist.
+                val rankedPersonal = (mostPlayed + favorites + recent)
                     .filter { !it.videoId.startsWith("am:") && !RecommendationEngine.isArtistHidden(it.artist, hiddenArtists) }
                     .distinctBy { it.videoId }
                     .sortedByDescending { RecommendationEngine.scoreTrackAffinity(it, currentTime) }
+                val distinctArtistSeeds = rankedPersonal
+                    .distinctBy { RecommendationEngine.normalizeArtist(it.artist) }
                     .take(3)
+                val personalSeeds = if (distinctArtistSeeds.size >= 3) {
+                    distinctArtistSeeds
+                } else {
+                    val chosenIds = distinctArtistSeeds.map { it.videoId }.toSet()
+                    distinctArtistSeeds + rankedPersonal.filter { it.videoId !in chosenIds }.take(3 - distinctArtistSeeds.size)
+                }
 
                 val radioSeeds = if (personalSeeds.isNotEmpty()) {
                     personalSeeds
