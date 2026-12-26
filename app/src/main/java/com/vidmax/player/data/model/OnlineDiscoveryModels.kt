@@ -51,3 +51,26 @@ data class ExploreCatalogSnapshot(
     val chartPlaylists: List<RemotePlaylistCard>,
     val topArtists: List<ArtistItem>,
 )
+
+data class LyricLine(
+    val timeMs: Long,
+    val text: String,
+)
+
+data class LyricsPayload(
+    val syncedLines: List<LyricLine> = emptyList(),
+    val plainLyrics: String? = null,
+)
+
+enum class OnlineRepeatMode {
+    OFF,
+    ALL,
+    ONE,
+}
+
+enum class OnlineDownloadStatus {
+    IDLE,
+    DOWNLOADING,
+    SAVED,
+    ERROR,
+}

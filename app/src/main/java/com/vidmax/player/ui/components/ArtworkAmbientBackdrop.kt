@@ -42,6 +42,9 @@ data class ArtworkVisualTheme(
     val secondaryColor: Color,
     val deepScrimColor: Color,
     val buttonAccentColor: Color,
+    val pastelAccentColor: Color,
+    val onPastelAccentColor: Color,
+    val actionContainerColor: Color,
     val isLoaded: Boolean,
 ) {
     companion object {
@@ -51,6 +54,9 @@ data class ArtworkVisualTheme(
             secondaryColor = Color(0xFF191C22),
             deepScrimColor = Color(0xFF12141A),
             buttonAccentColor = Color(0xFF1E222B),
+            pastelAccentColor = Color(0xFFD8DCE8),
+            onPastelAccentColor = Color(0xFF151820),
+            actionContainerColor = Color(0xFF262A34),
             isLoaded = false,
         )
     }
@@ -267,17 +273,21 @@ private fun extractThemeFromBitmap(src: Bitmap): ArtworkVisualTheme {
     val secondaryColor: Color
     val deepScrimColor: Color
     val buttonAccentColor: Color
+    val pastelAccentColor: Color
+    val onPastelAccentColor: Color
+    val actionContainerColor: Color
 
     if (isMonochrome) {
         val meanVal = (valSum / safeTotal).coerceIn(0.15f, 0.7f)
         val primaryTone = (0.16f + meanVal * 0.10f).coerceIn(0.16f, 0.25f)
         val secondaryTone = (0.10f + meanVal * 0.06f).coerceIn(0.10f, 0.16f)
-        primaryColor = Color(0xFF2E3138).copy(alpha = 1f).let {
-            Color(AndroidColor.HSVToColor(floatArrayOf(220f, 0.10f, primaryTone)))
-        }
+        primaryColor = Color(AndroidColor.HSVToColor(floatArrayOf(220f, 0.10f, primaryTone)))
         secondaryColor = Color(AndroidColor.HSVToColor(floatArrayOf(220f, 0.10f, secondaryTone)))
         deepScrimColor = Color(0xFF111318)
         buttonAccentColor = Color(0xFF1A1D24)
+        pastelAccentColor = Color(0xFFE6E8EF)
+        onPastelAccentColor = Color(0xFF14161C)
+        actionContainerColor = Color(0xFF252830)
     } else {
         var bestBin = 0
         var bestWeight = -1f
@@ -330,6 +340,21 @@ private fun extractThemeFromBitmap(src: Bitmap): ArtworkVisualTheme {
                 floatArrayOf(domHue, domSat.coerceIn(0.55f, 0.88f), 0.38f)
             )
         )
+        pastelAccentColor = Color(
+            AndroidColor.HSVToColor(
+                floatArrayOf(domHue, domSat.coerceIn(0.42f, 0.68f), 0.96f)
+            )
+        )
+        onPastelAccentColor = Color(
+            AndroidColor.HSVToColor(
+                floatArrayOf(domHue, domSat.coerceIn(0.72f, 0.94f), 0.28f)
+            )
+        )
+        actionContainerColor = Color(
+            AndroidColor.HSVToColor(
+                floatArrayOf(domHue, domSat.coerceIn(0.62f, 0.88f), 0.32f)
+            )
+        )
 
         // Subtle saturation lift before blurring so colorful artwork feels lush behind scrims
         for (i in pixels.indices) {
@@ -349,6 +374,9 @@ private fun extractThemeFromBitmap(src: Bitmap): ArtworkVisualTheme {
         secondaryColor = secondaryColor,
         deepScrimColor = deepScrimColor,
         buttonAccentColor = buttonAccentColor,
+        pastelAccentColor = pastelAccentColor,
+        onPastelAccentColor = onPastelAccentColor,
+        actionContainerColor = actionContainerColor,
         isLoaded = true,
     )
 }

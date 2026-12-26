@@ -130,7 +130,15 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
 
     var isSettingsOpen by rememberSaveable { mutableStateOf(false) }
     var isMusicPlayerOpen by rememberSaveable { mutableStateOf(false) }
+    var isOnlinePlayerOpen by rememberSaveable { mutableStateOf(false) }
     var pendingToolLaunch by remember { mutableStateOf<ToolLaunchRequest?>(null) }
+
+    val onlinePlayerState by playerViewModel.uiState.collectAsState()
+    LaunchedEffect(onlinePlayerState.currentSong) {
+        if (onlinePlayerState.currentSong == null) {
+            isOnlinePlayerOpen = false
+        }
+    }
 
     // 🔄 Automatic update check on launch (GitHub releases), only when enabled
     var updateResult by remember { mutableStateOf<UpdateChecker.CheckResult?>(null) }
@@ -209,9 +217,11 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
 
     // 🔄 ব্যাক হ্যান্ডলার
     BackHandler(
-        enabled = isMusicPlayerOpen || isSettingsOpen || openedPlaylistTitle.isNotEmpty() || selectedScreen != visibleNavItems.firstOrNull()?.label || currentFolderPath.isNotEmpty()
+        enabled = isOnlinePlayerOpen || isMusicPlayerOpen || isSettingsOpen || openedPlaylistTitle.isNotEmpty() || selectedScreen != visibleNavItems.firstOrNull()?.label || currentFolderPath.isNotEmpty()
     ) {
-        if (isMusicPlayerOpen) {
+        if (isOnlinePlayerOpen) {
+            isOnlinePlayerOpen = false
+        } else if (isMusicPlayerOpen) {
             isMusicPlayerOpen = false
         } else if (isSettingsOpen) {
             isSettingsOpen = false
@@ -296,7 +306,7 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                                     homeViewModel = homeViewModel,
                                     searchViewModel = searchViewModel,
                                     playerViewModel = playerViewModel,
-                                    onOpenFullPlayer = { isMusicPlayerOpen = true },
+                                    onOpenFullPlayer = { isOnlinePlayerOpen = true },
                                     onSettingsClick = { isSettingsOpen = true },
                                     libraryViewModel = viewModel
                                 )
@@ -550,7 +560,7 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
             }
         }
 
-        // MUSIC PLAYER OVERLAY
+        // OFFLINE MUSIC PLAYER OVERLAY
         AnimatedVisibility(
             visible = isMusicPlayerOpen,
             enter = slideInVertically(initialOffsetY = { fullHeight -> fullHeight }, animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing)),
@@ -560,8 +570,23 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
             Box(modifier = Modifier.fillMaxSize().clickable(enabled = false) {}) {
                 MusicPlayerScreen(
                     viewModel = viewModel,
-                    musicPlayerViewModel = playerViewModel,
                     onBack = { isMusicPlayerOpen = false }
+                )
+            }
+        }
+
+        // DEDICATED ONLINE MUSIC PLAYER OVERLAY
+        AnimatedVisibility(
+            visible = isOnlinePlayerOpen,
+            enter = slideInVertically(initialOffsetY = { fullHeight -> fullHeight }, animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)),
+            exit = slideOutVertically(targetOffsetY = { fullHeight -> fullHeight }, animationSpec = tween(320, easing = FastOutSlowInEasing)),
+            modifier = Modifier.fillMaxSize().zIndex(11f)
+        ) {
+            Box(modifier = Modifier.fillMaxSize().clickable(enabled = false) {}) {
+                OnlineMusicPlayerScreen(
+                    playerViewModel = playerViewModel,
+                    onBack = { isOnlinePlayerOpen = false },
+                    onAudioSaved = { viewModel.refreshAudio() }
                 )
             }
         }

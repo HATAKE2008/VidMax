@@ -1,16 +1,22 @@
 package com.vidmax.player.viewmodel
 
 import android.app.Application
+import android.media.audiofx.LoudnessEnhancer
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.vidmax.player.data.model.LyricLine
+import com.vidmax.player.data.model.OnlineDownloadStatus
+import com.vidmax.player.data.model.OnlineRepeatMode
 import com.vidmax.player.data.model.SongItem
 import com.vidmax.player.data.repository.MusicRepository
 import com.vidmax.player.utils.ErrorMessages
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +34,18 @@ data class OnlinePlayerUiState(
     val queue: List<SongItem> = emptyList(),
     val queueIndex: Int = -1,
     val isFavorite: Boolean = false,
+    val sourceLabel: String = "Radio",
+    val isShuffleEnabled: Boolean = false,
+    val repeatMode: OnlineRepeatMode = OnlineRepeatMode.OFF,
+    val playbackSpeed: Float = 1.0f,
+    val isBoostEnabled: Boolean = false,
+    val sleepTimerRemainingSec: Int = 0,
+    val sleepAfterCurrentTrack: Boolean = false,
+    val isLoadingLyrics: Boolean = false,
+    val syncedLyrics: List<LyricLine> = emptyList(),
+    val plainLyrics: String? = null,
+    val downloadStatus: OnlineDownloadStatus = OnlineDownloadStatus.IDLE,
+    val downloadProgress: Float = 0f,
 )
 
 @HiltViewModel
@@ -40,7 +58,17 @@ class MusicPlayerViewModel @Inject constructor(
     val uiState: StateFlow<OnlinePlayerUiState> = _uiState.asStateFlow()
 
     private val streamUrlCache = mutableMapOf<String, String>()
+    private val downloadedIds = mutableSetOf<String>()
+    private var unshuffledQueue: List<SongItem> = emptyList()
+
     private var exoPlayer: ExoPlayer? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var lastAudioSessionId: Int = 0
+
+    private var positionTickerJob: Job? = null
+    private var sleepTimerJob: Job? = null
+    private var lyricsJob: Job? = null
+    private var downloadJob: Job? = null
     private var isAppendingRadio = false
 
     private fun getOrCreatePlayer(): ExoPlayer {
@@ -52,16 +80,19 @@ class MusicPlayerViewModel @Inject constructor(
                             _uiState.value = _uiState.value.copy(
                                 duration = duration.coerceAtLeast(0L)
                             )
+                            applyBoostForSession(audioSessionId)
                         } else if (playbackState == Player.STATE_ENDED) {
-                            playNextOnlineSong()
+                            handleTrackEnded()
                         }
                     }
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
+                        if (isPlaying) startPositionTicker() else stopPositionTicker()
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
+                        stopPositionTicker()
                         _uiState.value = _uiState.value.copy(
                             isLoadingStream = false,
                             isPlaying = false,
@@ -74,13 +105,76 @@ class MusicPlayerViewModel @Inject constructor(
         return exoPlayer!!
     }
 
+    private fun handleTrackEnded() {
+        val state = _uiState.value
+        if (state.sleepAfterCurrentTrack) {
+            _uiState.value = state.copy(
+                sleepAfterCurrentTrack = false,
+                sleepTimerRemainingSec = 0,
+                isPlaying = false,
+            )
+            exoPlayer?.pause()
+            exoPlayer?.seekTo(0L)
+            return
+        }
+        when (state.repeatMode) {
+            OnlineRepeatMode.ONE -> {
+                seekTo(0L)
+                exoPlayer?.play()
+            }
+            OnlineRepeatMode.ALL -> {
+                if (state.queue.isEmpty()) return
+                val nextIndex = if (state.queueIndex + 1 < state.queue.size) state.queueIndex + 1 else 0
+                playSongFromQueue(nextIndex)
+            }
+            OnlineRepeatMode.OFF -> {
+                if (state.queueIndex + 1 < state.queue.size) {
+                    playSongFromQueue(state.queueIndex + 1)
+                } else {
+                    stopPositionTicker()
+                    _uiState.value = state.copy(isPlaying = false)
+                }
+            }
+        }
+    }
+
+    private fun startPositionTicker() {
+        positionTickerJob?.cancel()
+        positionTickerJob = viewModelScope.launch {
+            while (true) {
+                val player = exoPlayer
+                if (player != null) {
+                    val dur = player.duration.takeIf { it > 0L } ?: _uiState.value.duration
+                    _uiState.value = _uiState.value.copy(
+                        position = player.currentPosition.coerceAtLeast(0L),
+                        duration = dur,
+                    )
+                }
+                delay(200)
+            }
+        }
+    }
+
+    private fun stopPositionTicker() {
+        positionTickerJob?.cancel()
+        positionTickerJob = null
+    }
+
     fun playSong(song: SongItem) {
+        unshuffledQueue = emptyList()
         _uiState.value = _uiState.value.copy(
             currentSong = song,
             isLoadingStream = true,
             error = null,
             queue = listOf(song),
             queueIndex = 0,
+            sourceLabel = "Radio",
+            isShuffleEnabled = false,
+            syncedLyrics = emptyList(),
+            plainLyrics = null,
+            isLoadingLyrics = true,
+            downloadStatus = if (song.videoId in downloadedIds) OnlineDownloadStatus.SAVED else OnlineDownloadStatus.IDLE,
+            downloadProgress = 0f,
         )
 
         viewModelScope.launch {
@@ -88,6 +182,7 @@ class MusicPlayerViewModel @Inject constructor(
             if (playable.videoId.startsWith("am:")) {
                 _uiState.value = _uiState.value.copy(
                     isLoadingStream = false,
+                    isLoadingLyrics = false,
                     error = "Could not match playable stream for ${song.title}",
                 )
                 return@launch
@@ -97,9 +192,11 @@ class MusicPlayerViewModel @Inject constructor(
                 currentSong = playable,
                 queue = listOf(playable),
                 queueIndex = 0,
+                downloadStatus = if (playable.videoId in downloadedIds) OnlineDownloadStatus.SAVED else OnlineDownloadStatus.IDLE,
             )
             checkFavoriteStatus(playable.videoId)
             repository.saveToHistory(playable)
+            loadLyricsFor(playable)
 
             val cachedUrl = streamUrlCache[playable.videoId]
             if (cachedUrl != null) {
@@ -155,10 +252,27 @@ class MusicPlayerViewModel @Inject constructor(
         _uiState.value = state.copy(queue = state.queue + song)
     }
 
-    fun playQueue(songs: List<SongItem>, startIndex: Int = 0) {
+    fun removeFromQueue(index: Int) {
+        val state = _uiState.value
+        if (index !in state.queue.indices || index == state.queueIndex) return
+        val updated = state.queue.toMutableList().apply { removeAt(index) }
+        val newCurrentIdx = if (index < state.queueIndex) state.queueIndex - 1 else state.queueIndex
+        _uiState.value = state.copy(
+            queue = updated,
+            queueIndex = newCurrentIdx.coerceIn(0, (updated.size - 1).coerceAtLeast(0)),
+        )
+    }
+
+    fun playQueue(songs: List<SongItem>, startIndex: Int = 0, sourceLabel: String = "Queue") {
         if (songs.isEmpty()) return
         val safeIndex = startIndex.coerceIn(0, songs.lastIndex)
-        _uiState.value = _uiState.value.copy(queue = songs, queueIndex = safeIndex)
+        unshuffledQueue = songs
+        _uiState.value = _uiState.value.copy(
+            queue = songs,
+            queueIndex = safeIndex,
+            sourceLabel = sourceLabel,
+            isShuffleEnabled = false,
+        )
         playSongFromQueue(safeIndex)
     }
 
@@ -171,6 +285,11 @@ class MusicPlayerViewModel @Inject constructor(
             isLoadingStream = true,
             error = null,
             queueIndex = index,
+            syncedLyrics = emptyList(),
+            plainLyrics = null,
+            isLoadingLyrics = true,
+            downloadStatus = if (rawSong.videoId in downloadedIds) OnlineDownloadStatus.SAVED else OnlineDownloadStatus.IDLE,
+            downloadProgress = 0f,
         )
 
         viewModelScope.launch {
@@ -178,6 +297,7 @@ class MusicPlayerViewModel @Inject constructor(
             if (playable.videoId.startsWith("am:")) {
                 _uiState.value = _uiState.value.copy(
                     isLoadingStream = false,
+                    isLoadingLyrics = false,
                     error = "Could not match playable stream for ${rawSong.title}",
                 )
                 return@launch
@@ -186,11 +306,16 @@ class MusicPlayerViewModel @Inject constructor(
             if (playable.videoId != rawSong.videoId) {
                 val updatedQueue = _uiState.value.queue.toMutableList()
                 if (index in updatedQueue.indices) updatedQueue[index] = playable
-                _uiState.value = _uiState.value.copy(currentSong = playable, queue = updatedQueue)
+                _uiState.value = _uiState.value.copy(
+                    currentSong = playable,
+                    queue = updatedQueue,
+                    downloadStatus = if (playable.videoId in downloadedIds) OnlineDownloadStatus.SAVED else OnlineDownloadStatus.IDLE,
+                )
             }
 
             checkFavoriteStatus(playable.videoId)
             repository.saveToHistory(playable)
+            loadLyricsFor(playable)
 
             val cachedUrl = streamUrlCache[playable.videoId]
             if (cachedUrl != null) {
@@ -233,8 +358,162 @@ class MusicPlayerViewModel @Inject constructor(
         val state = _uiState.value
         val queue = state.queue
         if (queue.isEmpty()) return
+        if (state.position > 4_000L) {
+            seekTo(0L)
+            return
+        }
         val prevIndex = if (state.queueIndex - 1 >= 0) state.queueIndex - 1 else queue.size - 1
         playSongFromQueue(prevIndex)
+    }
+
+    fun toggleShuffle() {
+        val state = _uiState.value
+        val current = state.currentSong ?: return
+        if (state.queue.size <= 1) {
+            _uiState.value = state.copy(isShuffleEnabled = !state.isShuffleEnabled)
+            return
+        }
+        if (!state.isShuffleEnabled) {
+            unshuffledQueue = state.queue
+            val rest = state.queue.filterIndexed { idx, _ -> idx != state.queueIndex }.shuffled()
+            _uiState.value = state.copy(
+                isShuffleEnabled = true,
+                queue = listOf(current) + rest,
+                queueIndex = 0,
+            )
+        } else {
+            val restored = unshuffledQueue.ifEmpty { state.queue }
+            val restoredIdx = restored.indexOfFirst { it.videoId == current.videoId }.coerceAtLeast(0)
+            _uiState.value = state.copy(
+                isShuffleEnabled = false,
+                queue = restored,
+                queueIndex = restoredIdx,
+            )
+        }
+    }
+
+    fun cycleRepeatMode() {
+        val next = when (_uiState.value.repeatMode) {
+            OnlineRepeatMode.OFF -> OnlineRepeatMode.ALL
+            OnlineRepeatMode.ALL -> OnlineRepeatMode.ONE
+            OnlineRepeatMode.ONE -> OnlineRepeatMode.OFF
+        }
+        _uiState.value = _uiState.value.copy(repeatMode = next)
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        exoPlayer?.setPlaybackSpeed(clamped)
+        _uiState.value = _uiState.value.copy(playbackSpeed = clamped)
+    }
+
+    fun toggleAudioBoost() {
+        val newEnabled = !_uiState.value.isBoostEnabled
+        _uiState.value = _uiState.value.copy(isBoostEnabled = newEnabled)
+        exoPlayer?.let { applyBoostForSession(it.audioSessionId) }
+    }
+
+    private fun applyBoostForSession(sessionId: Int) {
+        if (sessionId <= 0) return
+        val enabled = _uiState.value.isBoostEnabled
+        runCatching {
+            if (loudnessEnhancer == null || lastAudioSessionId != sessionId) {
+                loudnessEnhancer?.release()
+                loudnessEnhancer = LoudnessEnhancer(sessionId)
+                lastAudioSessionId = sessionId
+            }
+            loudnessEnhancer?.setTargetGain(if (enabled) 900 else 0)
+            loudnessEnhancer?.enabled = enabled
+        }
+    }
+
+    fun setSleepTimer(minutes: Int, endOfTrack: Boolean = false) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (endOfTrack) {
+            _uiState.value = _uiState.value.copy(
+                sleepAfterCurrentTrack = true,
+                sleepTimerRemainingSec = 0,
+            )
+            return
+        }
+        if (minutes <= 0) {
+            _uiState.value = _uiState.value.copy(
+                sleepAfterCurrentTrack = false,
+                sleepTimerRemainingSec = 0,
+            )
+            return
+        }
+        val totalSec = minutes * 60
+        _uiState.value = _uiState.value.copy(
+            sleepAfterCurrentTrack = false,
+            sleepTimerRemainingSec = totalSec,
+        )
+        sleepTimerJob = viewModelScope.launch {
+            var remaining = totalSec
+            while (remaining > 0) {
+                delay(1000)
+                remaining--
+                _uiState.value = _uiState.value.copy(sleepTimerRemainingSec = remaining)
+            }
+            exoPlayer?.pause()
+            _uiState.value = _uiState.value.copy(
+                sleepTimerRemainingSec = 0,
+                isPlaying = false,
+            )
+        }
+    }
+
+    private fun loadLyricsFor(song: SongItem) {
+        lyricsJob?.cancel()
+        lyricsJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingLyrics = true)
+            val payload = repository.fetchLyrics(song)
+            if (_uiState.value.currentSong?.videoId == song.videoId) {
+                _uiState.value = _uiState.value.copy(
+                    isLoadingLyrics = false,
+                    syncedLyrics = payload.syncedLines,
+                    plainLyrics = payload.plainLyrics,
+                )
+            }
+        }
+    }
+
+    fun refreshLyrics() {
+        val song = _uiState.value.currentSong ?: return
+        loadLyricsFor(song)
+    }
+
+    fun downloadCurrentSong(onComplete: ((Result<String>) -> Unit)? = null) {
+        val song = _uiState.value.currentSong ?: return
+        if (_uiState.value.downloadStatus == OnlineDownloadStatus.DOWNLOADING) return
+        downloadJob?.cancel()
+        downloadJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                downloadStatus = OnlineDownloadStatus.DOWNLOADING,
+                downloadProgress = 0.02f,
+            )
+            val result = repository.downloadSongToMusicFolder(song) { progress ->
+                _uiState.value = _uiState.value.copy(downloadProgress = progress)
+            }
+            result.onSuccess {
+                downloadedIds.add(song.videoId)
+                if (_uiState.value.currentSong?.videoId == song.videoId) {
+                    _uiState.value = _uiState.value.copy(
+                        downloadStatus = OnlineDownloadStatus.SAVED,
+                        downloadProgress = 1f,
+                    )
+                }
+            }.onFailure {
+                if (_uiState.value.currentSong?.videoId == song.videoId) {
+                    _uiState.value = _uiState.value.copy(
+                        downloadStatus = OnlineDownloadStatus.ERROR,
+                        downloadProgress = 0f,
+                    )
+                }
+            }
+            onComplete?.invoke(result)
+        }
     }
 
     private fun loadRelatedSongs(videoId: String) {
@@ -244,6 +523,7 @@ class MusicPlayerViewModel @Inject constructor(
                     val currentSong = _uiState.value.currentSong ?: return@onSuccess
                     if (currentSong.videoId != videoId) return@onSuccess
                     val updatedQueue = listOf(currentSong) + radio
+                    unshuffledQueue = updatedQueue
                     _uiState.value = _uiState.value.copy(
                         queue = updatedQueue,
                         queueIndex = 0,
@@ -264,9 +544,11 @@ class MusicPlayerViewModel @Inject constructor(
                     excludeIds = existingIds,
                 ).getOrDefault(emptyList())
                 if (more.isNotEmpty()) {
-                    _uiState.value = _uiState.value.copy(
-                        queue = _uiState.value.queue + more,
-                    )
+                    val updated = _uiState.value.queue + more
+                    _uiState.value = _uiState.value.copy(queue = updated)
+                    if (unshuffledQueue.isNotEmpty()) {
+                        unshuffledQueue = (unshuffledQueue + more).distinctBy { it.videoId }
+                    }
                 }
             } finally {
                 isAppendingRadio = false
@@ -290,8 +572,10 @@ class MusicPlayerViewModel @Inject constructor(
         player.stop()
         player.clearMediaItems()
         player.setMediaItem(MediaItem.fromUri(url))
+        player.setPlaybackSpeed(_uiState.value.playbackSpeed)
         player.prepare()
         player.play()
+        applyBoostForSession(player.audioSessionId)
         _uiState.value = _uiState.value.copy(
             resolvedStreamUrl = url,
             isLoadingStream = false,
@@ -307,13 +591,14 @@ class MusicPlayerViewModel @Inject constructor(
     }
 
     fun seekTo(position: Long) {
-        exoPlayer?.seekTo(position)
-        _uiState.value = _uiState.value.copy(position = position)
+        val safePos = position.coerceAtLeast(0L)
+        exoPlayer?.seekTo(safePos)
+        _uiState.value = _uiState.value.copy(position = safePos)
     }
 
     fun updatePosition() {
         val player = exoPlayer ?: return
-        _uiState.value = _uiState.value.copy(position = player.currentPosition)
+        _uiState.value = _uiState.value.copy(position = player.currentPosition.coerceAtLeast(0L))
     }
 
     private suspend fun checkFavoriteStatus(videoId: String) {
@@ -331,13 +616,25 @@ class MusicPlayerViewModel @Inject constructor(
     }
 
     fun clearPlayer() {
+        stopPositionTicker()
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        lyricsJob?.cancel()
+        lyricsJob = null
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
+        unshuffledQueue = emptyList()
         _uiState.value = OnlinePlayerUiState()
     }
 
     override fun onCleared() {
         super.onCleared()
+        stopPositionTicker()
+        sleepTimerJob?.cancel()
+        lyricsJob?.cancel()
+        downloadJob?.cancel()
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
         exoPlayer?.release()
         exoPlayer = null
     }

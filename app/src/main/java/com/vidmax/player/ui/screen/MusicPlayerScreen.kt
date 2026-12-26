@@ -122,10 +122,8 @@ import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.signature.ObjectKey
 import com.vidmax.player.R
-import com.vidmax.player.ui.components.ArtworkImage
 import com.vidmax.player.viewmodel.LibraryViewModel
 import com.vidmax.player.viewmodel.LoopMode
-import com.vidmax.player.viewmodel.MusicPlayerViewModel
 import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -195,7 +193,6 @@ fun Modifier.liquidGlass(shape: Shape = RoundedCornerShape(24.dp)): Modifier =
 @Composable
 fun MusicPlayerScreen(
     viewModel: LibraryViewModel,
-    musicPlayerViewModel: MusicPlayerViewModel? = null,
     onBack: () -> Unit
 ) {
   val context = LocalContext.current
@@ -227,7 +224,6 @@ fun MusicPlayerScreen(
       PlayerTheme.DEFAULT -> {
         DefaultPlayerUI(
             viewModel = viewModel,
-            musicPlayerViewModel = musicPlayerViewModel,
             onBack = onBack,
             onThemeChange = changeAndSaveTheme
         )
@@ -249,105 +245,42 @@ fun MusicPlayerScreen(
 @Composable
 fun DefaultPlayerUI(
     viewModel: LibraryViewModel,
-    musicPlayerViewModel: MusicPlayerViewModel? = null,
     onBack: () -> Unit,
     onThemeChange: (PlayerTheme) -> Unit
 ) {
   val context = LocalContext.current
   val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
-  // ---- ONLINE MODE STATE ----
-  val onlineState = musicPlayerViewModel?.uiState?.collectAsState()
-  val isOnlineMode = musicPlayerViewModel != null && onlineState?.value?.currentSong != null
-
-  // ---- DISPLAY VALUES (conditional: online vs offline) ----
-  val offlineTitle by viewModel.recentlyPlayedTitle.collectAsState()
-  val offlineArtist by viewModel.currentAudioArtist.collectAsState()
+  // ---- OFFLINE DISPLAY VALUES ----
+  val title by viewModel.recentlyPlayedTitle.collectAsState()
+  val artist by viewModel.currentAudioArtist.collectAsState()
   val offlinePath by viewModel.recentlyPlayedPath.collectAsState()
-  val offlineIsPlaying by viewModel.isAudioPlaying.collectAsState()
-  val offlinePosition by viewModel.audioPosition.collectAsState()
-  val offlineDuration by viewModel.audioDuration.collectAsState()
-  val offlineIsShuffle by viewModel.isShuffleEnabled.collectAsState()
-  val offlineRepeat by viewModel.audioRepeatMode.collectAsState()
-  val offlineFavorites by viewModel.favoriteAudioPaths.collectAsState()
+  val isPlaying by viewModel.isAudioPlaying.collectAsState()
+  val currentPosition by viewModel.audioPosition.collectAsState()
+  val duration by viewModel.audioDuration.collectAsState()
+  val isShuffleEnabled by viewModel.isShuffleEnabled.collectAsState()
+  val repeatMode by viewModel.audioRepeatMode.collectAsState()
+  val favoritePaths by viewModel.favoriteAudioPaths.collectAsState()
   val offlineQueueList by viewModel.currentQueue.collectAsState()
-  val offlineQueueIndex by viewModel.currentQueueIndex.collectAsState()
-  val offlineTimerMinutes by viewModel.sleepTimerMinutes.collectAsState()
-  val offlineIsBoosted by viewModel.musicBoostEnabled.collectAsState()
+  val currentQueueIndex by viewModel.currentQueueIndex.collectAsState()
+  val currentTimerMinutes by viewModel.sleepTimerMinutes.collectAsState()
+  val isAudioBoosted by viewModel.musicBoostEnabled.collectAsState()
 
-  val title = if (isOnlineMode) onlineState?.value?.currentSong?.title ?: "" else offlineTitle
-  val artist = if (isOnlineMode) onlineState?.value?.currentSong?.artist ?: "" else offlineArtist
-  val isPlaying = if (isOnlineMode) onlineState?.value?.isPlaying ?: false else offlineIsPlaying
-  val currentPosition = if (isOnlineMode) onlineState?.value?.position ?: 0L else offlinePosition
-  val duration = if (isOnlineMode) onlineState?.value?.duration ?: 0L else offlineDuration
-
-  val isShuffleEnabled = if (isOnlineMode) false else offlineIsShuffle
-  val repeatMode = if (isOnlineMode) LoopMode.NONE else offlineRepeat
-
-  val favoritePaths = if (isOnlineMode) emptySet<String>() else offlineFavorites
-  val isFavorite = if (isOnlineMode) onlineState?.value?.isFavorite ?: false else favoritePaths.contains(offlinePath)
-
-  val currentTimerMinutes = if (isOnlineMode) 0 else offlineTimerMinutes
-  val isAudioBoosted = if (isOnlineMode) false else offlineIsBoosted
-
-  // Online queue: list of SongItem; offline: list of AudioItem
-  val onlineQueue by remember(isOnlineMode, onlineState?.value?.queue) { mutableStateOf(onlineState?.value?.queue ?: emptyList()) }
-  val onlineQueueIdx by remember(isOnlineMode, onlineState?.value?.queueIndex) { mutableStateOf(onlineState?.value?.queueIndex ?: -1) }
-  val queueList: List<*> = if (isOnlineMode) onlineQueue else offlineQueueList
-  val currentQueueIndex = if (isOnlineMode) onlineQueueIdx else offlineQueueIndex
+  val isFavorite = favoritePaths.contains(offlinePath)
+  val queueList = offlineQueueList
 
   // ---- ACTION WRAPPERS ----
-  val onTogglePlayPause: () -> Unit = if (isOnlineMode) {
-    { musicPlayerViewModel?.togglePlayPause() }
-  } else {
-    { viewModel.toggleAudio() }
-  }
-  val onSeekTo: (Long) -> Unit = if (isOnlineMode) {
-    { pos -> musicPlayerViewModel?.seekTo(pos) }
-  } else {
-    { pos -> viewModel.seekAudio(pos) }
-  }
-  val onNext: () -> Unit = if (isOnlineMode) {
-    { musicPlayerViewModel?.playNextOnlineSong() }
-  } else {
-    { viewModel.playNextAudio() }
-  }
-  val onPrevious: () -> Unit = if (isOnlineMode) {
-    { musicPlayerViewModel?.playPreviousOnlineSong() }
-  } else {
-    { viewModel.playPreviousAudio() }
-  }
-  val onToggleShuffle: () -> Unit = if (isOnlineMode) {
-    {}
-  } else {
-    { viewModel.toggleShuffle() }
-  }
-  val onToggleRepeat: () -> Unit = if (isOnlineMode) {
-    {}
-  } else {
-    { viewModel.toggleRepeat() }
-  }
-  val onToggleFavorite: () -> Unit = if (isOnlineMode) {
-    { musicPlayerViewModel?.toggleFavorite() }
-  } else {
-    { viewModel.toggleFavorite(offlinePath) }
-  }
-  val onQueueItemClick: (Any, Int) -> Unit = if (isOnlineMode) {
-    { _, idx -> musicPlayerViewModel?.playSongFromQueue(idx) }
-  } else {
-    { _, idx -> viewModel.playAudioFromList(offlineQueueList as List<com.vidmax.player.data.model.AudioItem>, idx) }
+  val onTogglePlayPause: () -> Unit = { viewModel.toggleAudio() }
+  val onSeekTo: (Long) -> Unit = { pos -> viewModel.seekAudio(pos) }
+  val onNext: () -> Unit = { viewModel.playNextAudio() }
+  val onPrevious: () -> Unit = { viewModel.playPreviousAudio() }
+  val onToggleShuffle: () -> Unit = { viewModel.toggleShuffle() }
+  val onToggleRepeat: () -> Unit = { viewModel.toggleRepeat() }
+  val onToggleFavorite: () -> Unit = { viewModel.toggleFavorite(offlinePath) }
+  val onQueueItemClick: (Any, Int) -> Unit = { _, idx ->
+    viewModel.playAudioFromList(offlineQueueList, idx)
   }
   val formatDurationFn: (Long) -> String = { ms -> viewModel.formatDuration(ms) }
-
-  // Position updater for online mode
-  LaunchedEffect(isOnlineMode, isPlaying) {
-    if (isOnlineMode && isPlaying) {
-      while (true) {
-        musicPlayerViewModel?.updatePosition()
-        delay(250)
-      }
-    }
-  }
 
   // Dialog state
   var showMoreMenu by remember { mutableStateOf(false) }
@@ -357,9 +290,6 @@ fun DefaultPlayerUI(
   var showQueueSheet by remember { mutableStateOf(false) }
 
   val currentPath = offlinePath
-  val onlineCurrentSong = if (isOnlineMode) onlineState?.value?.currentSong else null
-  val onlineThumbnailUrl = onlineCurrentSong?.thumbnailUrl
-  val onlineVideoId = onlineCurrentSong?.videoId
 
   // Volume Controller
   var showVolumeIndicator by remember { mutableStateOf(false) }
@@ -540,32 +470,18 @@ fun DefaultPlayerUI(
                   if (internalVolumeLevel <= 1.0f) {
                     val targetHardwareVol = (internalVolumeLevel * maxHardwareVol).roundToInt()
                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetHardwareVol, 0)
-                    if (!isOnlineMode) viewModel.setCustomVolume(100)
+                    viewModel.setCustomVolume(100)
                   } else {
                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, maxHardwareVol, 0)
                     val targetSoftwareVol = (internalVolumeLevel * 100).roundToInt()
-                    if (!isOnlineMode) viewModel.setCustomVolume(targetSoftwareVol)
+                    viewModel.setCustomVolume(targetSoftwareVol)
                   }
                 })
           }) {
 
         // 🔥 GLIDE: Blurred Background
         Crossfade(targetState = isArtLoaded, label = "bgFade", animationSpec = tween(600)) { loaded ->
-            if (isOnlineMode && onlineThumbnailUrl != null) {
-                ArtworkImage(
-                    videoId = onlineVideoId,
-                    fallbackUrl = onlineThumbnailUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .blur(radius = 80.dp)
-                        .graphicsLayer { alpha = 0.12f },
-                    requestBuilder = {
-                        it.diskCacheStrategy(DiskCacheStrategy.ALL).override(100)
-                    }
-                )
-            } else if (loaded && artByteArray != null) {
+            if (loaded && artByteArray != null) {
                 GlideImage(
                     model = artByteArray,
                     contentDescription = null,
@@ -607,19 +523,10 @@ fun DefaultPlayerUI(
                           verticalAlignment = Alignment.CenterVertically,
                           horizontalArrangement = Arrangement.Center
                       ) {
-                          if (isOnlineMode) {
-                              Box(
-                                  modifier = Modifier
-                                      .size(8.dp)
-                                      .clip(CircleShape)
-                                      .background(Color(0xFF1DB954))
-                              )
-                              Spacer(modifier = Modifier.width(6.dp))
-                          }
                           Text(
-                              text = if (isOnlineMode) stringResource(R.string.mps_online_stream) else stringResource(R.string.mps_now_playing),
+                              text = stringResource(R.string.mps_now_playing),
                               fontSize = 12.sp,
-                              color = if (isOnlineMode) Color(0xFF1DB954).copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                              color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                               fontWeight = FontWeight.Medium)
                       }
                       Text(
@@ -749,18 +656,7 @@ fun DefaultPlayerUI(
                 // Crossfade main art on track change (bg already crossfades).
                 Crossfade(targetState = currentPath, label = "albumArt") {
                 // 🔥 GLIDE: Main Album Art
-                if (isOnlineMode && onlineThumbnailUrl != null) {
-                    ArtworkImage(
-                        videoId = onlineVideoId,
-                        fallbackUrl = onlineThumbnailUrl,
-                        contentDescription = "Album Art",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                        requestBuilder = {
-                            it.diskCacheStrategy(DiskCacheStrategy.ALL).override(500)
-                        }
-                    )
-                } else if (isArtLoaded && artByteArray != null) {
+                if (isArtLoaded && artByteArray != null) {
                     GlideImage(
                         model = artByteArray,
                         contentDescription = "Album Art",
@@ -1291,35 +1187,19 @@ fun DefaultPlayerUI(
                                                 MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
                                             else Color.Transparent)
                                         .clickable {
-                                          if (isOnlineMode) {
-                                            musicPlayerViewModel?.playSongFromQueue(index)
-                                          } else {
-                                            viewModel.playAudioFromList(offlineQueueList, index)
-                                          }
+                                          viewModel.playAudioFromList(offlineQueueList, index)
                                         }
                                         .padding(vertical = 12.dp, horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                  if (isOnlineMode) {
-                                    val song = audio as? com.vidmax.player.data.model.SongItem
-                                    GlideImage(
-                                        model = song?.thumbnailUrl ?: "",
-                                        contentDescription = null,
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                  } else {
-                                    QueueItemThumbnail(
-                                        path = (audio as com.vidmax.player.data.model.AudioItem).path,
-                                        isCurrentlyPlaying = isCurrentlyPlaying)
-                                  }
+                                  val audioItem = audio as com.vidmax.player.data.model.AudioItem
+                                  QueueItemThumbnail(
+                                      path = audioItem.path,
+                                      isCurrentlyPlaying = isCurrentlyPlaying)
 
                                   Spacer(modifier = Modifier.width(16.dp))
                                   Column(modifier = Modifier.weight(1f)) {
-                                    val qTitle = if (isOnlineMode) (audio as com.vidmax.player.data.model.SongItem).title else (audio as com.vidmax.player.data.model.AudioItem).title
-                                    val qArtist = if (isOnlineMode) (audio as com.vidmax.player.data.model.SongItem).artist else (audio as com.vidmax.player.data.model.AudioItem).artist
+                                    val qTitle = audioItem.title
+                                    val qArtist = audioItem.artist
                                     Text(
                                         text = qTitle,
                                         color =
@@ -1424,296 +1304,4 @@ fun getAudioUriFromPath(context: Context, path: String): Uri? {
       ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
     } else null
   }
-}
-
-@OptIn(ExperimentalFoundationApi::class, ExperimentalGlideComposeApi::class, ExperimentalMaterial3Api::class)
-@Composable
-fun OnlineMusicPlayerContent(
-    viewModel: MusicPlayerViewModel,
-    onBack: () -> Unit
-) {
-    val playerState by viewModel.uiState.collectAsState()
-    val context = LocalContext.current
-
-    LaunchedEffect(playerState.isPlaying) {
-        if (playerState.isPlaying) {
-            while (true) {
-                viewModel.updatePosition()
-                delay(250)
-            }
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Spacer(modifier = Modifier.height(48.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_chevron_down),
-                        contentDescription = "Close",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-
-                Text(
-                    text = stringResource(R.string.mps_online_music_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Medium
-                )
-
-                Box(modifier = Modifier.size(48.dp))
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Box(
-                modifier = Modifier
-                    .size(260.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .shadow(20.dp, RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                GlideImage(
-                    model = playerState.currentSong?.thumbnailUrl ?: "",
-                    contentDescription = "Album Art",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-
-                if (playerState.isLoadingStream) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.5f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        ContainedLoadingIndicator(modifier = Modifier.size(48.dp))
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            playerState.currentSong?.let { song ->
-                Text(
-                    text = song.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 32.dp)
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Text(
-                    text = song.artist,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 32.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            val safeDuration = if (playerState.duration > 0) playerState.duration else 1L
-            val progress =
-                (playerState.position.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-
-            var isDraggingSlider by remember { mutableStateOf(false) }
-            var sliderDragValue by remember { mutableFloatStateOf(0f) }
-            val coroutineScope = rememberCoroutineScope()
-
-            val displayProgress = if (isDraggingSlider) sliderDragValue else progress
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 28.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = formatTimeMs(if (isDraggingSlider) (sliderDragValue * safeDuration).toLong() else playerState.position),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.width(44.dp)
-                )
-
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(36.dp)
-                        .padding(horizontal = 12.dp)
-                        .pointerInput(safeDuration) {
-                            detectTapGestures(
-                                onPress = { offset ->
-                                    isDraggingSlider = true
-                                    sliderDragValue = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                    viewModel.seekTo((sliderDragValue * safeDuration).toLong())
-                                    tryAwaitRelease()
-                                    coroutineScope.launch {
-                                        delay(200)
-                                        isDraggingSlider = false
-                                    }
-                                }
-                            )
-                        }
-                        .pointerInput(safeDuration) {
-                            detectDragGestures(
-                                onDragStart = { offset ->
-                                    isDraggingSlider = true
-                                    sliderDragValue = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                },
-                                onDragEnd = {
-                                    viewModel.seekTo((sliderDragValue * safeDuration).toLong())
-                                    coroutineScope.launch {
-                                        delay(200)
-                                        isDraggingSlider = false
-                                    }
-                                },
-                                onDragCancel = { isDraggingSlider = false },
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    sliderDragValue = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                }
-                            )
-                        }
-                ) {
-                    val thumbWidth = 4.dp
-                    val thumbHeight = 20.dp
-                    val trackHeight = 8.dp
-                    val thumbX = maxWidth * displayProgress
-                    val thumbOffset = (thumbX - (thumbWidth / 2)).coerceIn(0.dp, maxWidth - thumbWidth)
-
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .fillMaxWidth()
-                            .height(trackHeight)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .width(thumbX)
-                            .height(trackHeight)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .offset(x = thumbOffset)
-                            .width(thumbWidth)
-                            .height(thumbHeight)
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                }
-
-                Text(
-                    text = formatTimeMs(playerState.duration),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.width(44.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(32.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 48.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    MaterialTheme.colorScheme.tertiary
-                                )
-                            )
-                        )
-                        .clickable(enabled = !playerState.isLoadingStream) {
-                            viewModel.togglePlayPause()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (playerState.isLoadingStream) {
-                        LoadingIndicator(
-                            modifier = Modifier.size(24.dp),
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    } else {
-                        Icon(
-                            painter = painterResource(
-                                id = if (playerState.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
-                            ),
-                            contentDescription = "Play/Pause",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            AnimatedVisibility(
-                visible = playerState.error != null,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
-                playerState.error?.let { error ->
-                    Text(
-                        text = error,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(bottom = 24.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun formatTimeMs(millis: Long): String {
-    val totalSeconds = millis / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return "%02d:%02d".format(minutes, seconds)
 }
