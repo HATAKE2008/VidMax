@@ -204,6 +204,21 @@
     <string name="omp_options_title">প্লেয়ার অপশন</string>
     <string name="omp_download_action">Music/VidMax-এ ডাউনলোড</string>
     <string name="omp_retry_lyrics">আবার লিরিক্স খুঁজুন</string>
+    <string name="omp_downloading_pct">ডাউনলোড হচ্ছে %1$d%%</string>
+    <string name="omp_embedding_cover">কভার আর্ট যোগ হচ্ছে…</string>
+    <string name="oms_action_download_song">গান ডাউনলোড করুন</string>
+    <string name="oms_action_downloaded">ডাউনলোড হয়েছে</string>
+    <string name="msc_sort_newest">নতুন আগে</string>
+    <string name="msc_sort_title">নাম A–Z</string>
+    <string name="msc_sort_artist">শিল্পী A–Z</string>
+    <string name="msc_sort_duration">সময়কাল</string>
+    <string name="msc_sort_size">সাইজ</string>
+    <string name="msc_action_play_all">সব চালান</string>
+    <string name="msc_action_shuffle">শাফেল</string>
+    <string name="msc_action_favorite">প্রিয়তে যোগ করুন</string>
+    <string name="msc_action_unfavorite">প্রিয় থেকে সরান</string>
+    <string name="msc_action_remove_from_playlist">প্লেলিস্ট থেকে সরান</string>
+    <string name="msc_action_song_info">গানের তথ্য</string>
 
 
     <!-- ============ NetworkScreen (net_) ============ -->

@@ -187,27 +187,12 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
 
     LaunchedEffect(recentMusicPath) {
         if (recentMusicPath.isNotEmpty()) {
-            withContext(Dispatchers.IO) {
-                try {
-                    val mmr = android.media.MediaMetadataRetriever()
-                    val uri: Uri =
-                        if (recentMusicPath.startsWith("/")) {
-                            Uri.fromFile(File(recentMusicPath))
-                        } else {
-                            Uri.parse(recentMusicPath)
-                        }
-                    mmr.setDataSource(context, uri)
-
-                    val pic = mmr.embeddedPicture
-                    if (pic != null) {
-                        val bmp = android.graphics.BitmapFactory.decodeByteArray(pic, 0, pic.size)
-                        albumArtBitmap = bmp.asImageBitmap()
-                    } else {
-                        albumArtBitmap = null
-                    }
-                    mmr.release()
-                } catch (e: Exception) {
-                    albumArtBitmap = null
+            val bytes = com.vidmax.player.utils.OfflineArtworkManager.getArtwork(context, recentMusicPath)
+            albumArtBitmap = withContext(Dispatchers.Default) {
+                bytes?.let {
+                    runCatching {
+                        android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
+                    }.getOrNull()
                 }
             }
         } else {
@@ -308,7 +293,8 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                                     playerViewModel = playerViewModel,
                                     onOpenFullPlayer = { isOnlinePlayerOpen = true },
                                     onSettingsClick = { isSettingsOpen = true },
-                                    libraryViewModel = viewModel
+                                    libraryViewModel = viewModel,
+                                    onAudioSaved = { viewModel.refreshAudio() }
                                 )
                             }
                             "Network" -> {

@@ -10,6 +10,7 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.RepeatMode
@@ -21,8 +22,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -606,6 +609,11 @@ private fun ExpressiveCoverPlayerView(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val isCurrentDownloading = state.downloadStatus == OnlineDownloadStatus.DOWNLOADING &&
+                        state.downloadingSong?.videoId == song.videoId
+                    val isCurrentSaved = song.videoId in state.downloadedVideoIds ||
+                        (state.downloadStatus == OnlineDownloadStatus.SAVED && state.downloadingSong == null)
+                    val dlPct = (state.downloadProgress * 100f).toInt().coerceIn(0, 100)
                     // Download squircle
                     Box(
                         modifier = Modifier
@@ -617,17 +625,26 @@ private fun ExpressiveCoverPlayerView(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        when (state.downloadStatus) {
-                            OnlineDownloadStatus.DOWNLOADING -> {
-                                CircularProgressIndicator(
-                                    progress = { state.downloadProgress.coerceIn(0.05f, 1f) },
-                                    modifier = Modifier.size(20.dp),
-                                    color = palette.onActiveContainer,
-                                    trackColor = palette.onActiveContainer.copy(alpha = 0.22f),
-                                    strokeWidth = 2.5.dp,
-                                )
+                        when {
+                            isCurrentDownloading -> {
+                                Box(contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(
+                                        progress = { state.downloadProgress.coerceIn(0.04f, 1f) },
+                                        modifier = Modifier.size(28.dp),
+                                        color = palette.onActiveContainer,
+                                        trackColor = palette.onActiveContainer.copy(alpha = 0.22f),
+                                        strokeWidth = 2.5.dp,
+                                    )
+                                    Text(
+                                        text = "${dlPct.coerceIn(1, 99)}%",
+                                        fontSize = 7.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.onActiveContainer,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
-                            OnlineDownloadStatus.SAVED -> {
+                            isCurrentSaved -> {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_tabler_check),
                                     contentDescription = "Saved",
@@ -663,6 +680,64 @@ private fun ExpressiveCoverPlayerView(
                             contentDescription = "Favorite",
                             tint = palette.onActiveContainer,
                             modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+
+            val showDownloadStrip = state.downloadStatus == OnlineDownloadStatus.DOWNLOADING &&
+                state.downloadingSong?.videoId == song.videoId
+            AnimatedVisibility(
+                visible = showDownloadStrip,
+                enter = expandVertically(tween(220)) + fadeIn(tween(200)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(160)),
+            ) {
+                val pct = (state.downloadProgress * 100f).toInt().coerceIn(0, 100)
+                val statusText = if (state.downloadProgress >= 0.92f) {
+                    stringResource(R.string.omp_embedding_cover)
+                } else {
+                    stringResource(R.string.omp_downloading_pct, pct)
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.controlSurface.copy(alpha = 0.72f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = statusText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                        )
+                        Text(
+                            text = "$pct%",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.primaryAccent,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(palette.primaryAccent.copy(alpha = 0.22f)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(state.downloadProgress.coerceIn(0.03f, 1f))
+                                .clip(CircleShape)
+                                .background(palette.primaryAccent),
                         )
                     }
                 }
@@ -1604,9 +1679,19 @@ private fun OnlinePlayerOptionsSheet(
                 textColor = palette.textPrimary,
                 onClick = onStartRadio,
             )
+            val isSheetDownloading = state.downloadStatus == OnlineDownloadStatus.DOWNLOADING &&
+                state.downloadingSong?.videoId == song.videoId
+            val isSheetSaved = song.videoId in state.downloadedVideoIds ||
+                (state.downloadStatus == OnlineDownloadStatus.SAVED && state.downloadingSong == null)
+            val sheetDlPct = (state.downloadProgress * 100f).toInt().coerceIn(0, 100)
             OptionSheetItem(
-                iconRes = if (state.downloadStatus == OnlineDownloadStatus.SAVED) R.drawable.ic_tabler_check else R.drawable.ic_tabler_download,
-                label = stringResource(R.string.omp_download_action),
+                iconRes = if (isSheetSaved) R.drawable.ic_tabler_check else R.drawable.ic_tabler_download,
+                label = when {
+                    isSheetDownloading && state.downloadProgress >= 0.92f -> stringResource(R.string.omp_embedding_cover)
+                    isSheetDownloading -> stringResource(R.string.omp_downloading_pct, sheetDlPct)
+                    isSheetSaved -> stringResource(R.string.oms_action_downloaded)
+                    else -> stringResource(R.string.omp_download_action)
+                },
                 tint = palette.primaryAccent,
                 textColor = palette.textPrimary,
                 onClick = onDownload,

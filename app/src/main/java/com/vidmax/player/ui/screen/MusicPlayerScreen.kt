@@ -131,34 +131,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// 🚀 ALBUM ART CACHE HELPER (ল্যাগ দূর করার মূল সমাধান)
+// 🚀 ALBUM ART CACHE HELPER (delegates to unified OfflineArtworkManager)
 object AlbumArtRetriever {
-  private val artCache = object : LruCache<String, ByteArray>(15 * 1024 * 1024) {
-    override fun sizeOf(key: String, value: ByteArray): Int {
-      return value.size
-    }
-  }
-
-  suspend fun getArtwork(context: Context, path: String): ByteArray? = withContext(Dispatchers.IO) {
-    if (path.isEmpty()) return@withContext null
-
-    artCache.get(path)?.let { return@withContext it }
-
-    try {
-      val retriever = MediaMetadataRetriever()
-      val uri = if (path.startsWith("/")) Uri.fromFile(File(path)) else Uri.parse(path)
-      retriever.setDataSource(context, uri)
-      val art = retriever.embeddedPicture
-      retriever.release()
-
-      if (art != null) {
-        artCache.put(path, art)
-      }
-      return@withContext art
-    } catch (e: Exception) {
-      return@withContext null
-    }
-  }
+  suspend fun getArtwork(context: Context, path: String): ByteArray? =
+      com.vidmax.player.utils.OfflineArtworkManager.getArtwork(context, path)
 }
 
 // 🔥 Theme Enum Update
@@ -330,6 +306,7 @@ fun DefaultPlayerUI(
             if (result.resultCode == Activity.RESULT_OK) {
               Toast.makeText(context, context.getString(R.string.mps_toast_deleted_success), Toast.LENGTH_SHORT).show()
               viewModel.pauseAudio()
+              viewModel.refreshAudio()
               onBack()
             }
           }
@@ -355,6 +332,7 @@ fun DefaultPlayerUI(
                   if (deleted) {
                     Toast.makeText(context, context.getString(R.string.mps_toast_deleted), Toast.LENGTH_SHORT).show()
                     viewModel.pauseAudio()
+                    viewModel.refreshAudio()
                     onBack()
                   } else {
                     Toast.makeText(context, context.getString(R.string.mps_toast_delete_failed), Toast.LENGTH_SHORT).show()

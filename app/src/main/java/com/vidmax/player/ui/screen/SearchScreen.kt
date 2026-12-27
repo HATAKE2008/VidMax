@@ -518,7 +518,7 @@ fun SearchScreen(
                   SearchScope.MUSIC -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                        contentPadding = PaddingValues(bottom = 120.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                           itemsIndexed(
                               items = audioResults,

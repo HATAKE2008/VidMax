@@ -76,7 +76,7 @@ fun PlaylistScreen(
         } else {
           LazyColumn(
               verticalArrangement = Arrangement.spacedBy(8.dp),
-              contentPadding = PaddingValues(bottom = 24.dp)) {
+              contentPadding = PaddingValues(bottom = 180.dp)) {
                 itemsIndexed(items = audioList, key = { _, item -> item.id }) { index, audio ->
                   val isPlayingNow = currentlyPlayingPath == audio.path
 

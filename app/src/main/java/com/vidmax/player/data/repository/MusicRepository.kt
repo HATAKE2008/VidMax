@@ -16,10 +16,16 @@ import com.vidmax.player.data.model.LyricsPayload
 import com.vidmax.player.data.model.OnlineSearchBundle
 import com.vidmax.player.data.model.OnlineSearchFilter
 import com.vidmax.player.data.model.SongItem
+import com.vidmax.player.ui.components.resolveArtworkUrls
 import com.vidmax.player.ui.components.upgradeMusicArtworkUrl
+import com.vidmax.player.utils.OfflineArtworkManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -31,12 +37,15 @@ import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -333,143 +342,256 @@ class MusicRepository @Inject constructor(
         return lines.sortedBy { it.timeMs }
     }
 
+    private fun fetchNormalizedCoverJpeg(song: SongItem): ByteArray? {
+        val (primaryUrl, secondaryUrl) = resolveArtworkUrls(song.videoId, song.thumbnailUrl)
+        val candidates = buildList {
+            if (!primaryUrl.isNullOrBlank()) add(primaryUrl)
+            if (!secondaryUrl.isNullOrBlank() && secondaryUrl != primaryUrl) add(secondaryUrl)
+            if (!song.videoId.startsWith("am:")) {
+                val ytFallback = "https://i.ytimg.com/vi/${song.videoId}/hqdefault.jpg"
+                if (ytFallback !in this) add(ytFallback)
+            }
+        }
+        for (url in candidates) {
+            val raw = runCatching {
+                val req = Request.Builder()
+                    .url(url)
+                    .header(
+                        "User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                    )
+                    .get()
+                    .build()
+                mediaHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val bytes = resp.body?.bytes() ?: return@use null
+                    if (bytes.size in 512..(8 * 1024 * 1024)) bytes else null
+                }
+            }.getOrNull() ?: continue
+            val normalized = OfflineArtworkManager.normalizeCoverJpeg(raw)
+            if (normalized != null && normalized.isNotEmpty()) return normalized
+        }
+        return null
+    }
+
     suspend fun downloadSongToMusicFolder(
         song: SongItem,
         onProgress: (Float) -> Unit,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val playable = ensurePlayableSong(song)
-            if (playable.videoId.startsWith("am:")) {
-                throw IllegalStateException("Could not resolve audio stream for ${song.title}")
-            }
-            val videoUrl = "https://www.youtube.com/watch?v=${playable.videoId}"
-            val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
-            val stream = info.audioStreams
-                .filter { it.format?.mimeType?.contains("mp4", ignoreCase = true) == true }
-                .maxByOrNull { it.bitrate }
-                ?: info.audioStreams.maxByOrNull { it.bitrate }
-                ?: throw IllegalStateException("No downloadable audio stream found")
-
-            val isMp4 = stream.format?.mimeType?.contains("mp4", ignoreCase = true) == true
-            val ext = if (isMp4) "m4a" else "ogg"
-            val mimeType = if (isMp4) "audio/mp4" else "audio/ogg"
-            val safeBase = "${playable.title} - ${playable.artist}"
-                .replace(Regex("""[\\/:*?"<>|]"""), "_")
-                .trim()
-                .take(90)
-                .ifBlank { playable.videoId }
-            val fileName = "$safeBase.$ext"
-
-            val req = Request.Builder()
-                .url(stream.content)
-                .header(
-                    "User-Agent",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                )
-                .get()
-                .build()
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val resolver = context.contentResolver
-                val values = ContentValues().apply {
-                    put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
-                    put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
-                    put(MediaStore.Audio.Media.TITLE, playable.title)
-                    put(MediaStore.Audio.Media.ARTIST, playable.artist)
-                    put(MediaStore.Audio.Media.IS_MUSIC, 1)
-                    put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/VidMax/")
-                    put(MediaStore.Audio.Media.IS_PENDING, 1)
+            coroutineScope {
+                onProgress(0.04f)
+                val playable = ensurePlayableSong(song)
+                if (playable.videoId.startsWith("am:")) {
+                    throw IllegalStateException("Could not resolve audio stream for ${song.title}")
                 }
-                val uri: Uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: throw IllegalStateException("Failed to create file in Music/VidMax")
 
+                // Fetch & crop cover thumbnail concurrently with audio stream resolution/download
+                val coverDeferred = async { fetchNormalizedCoverJpeg(playable) }
+
+                onProgress(0.08f)
+                val videoUrl = "https://www.youtube.com/watch?v=${playable.videoId}"
+                val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+                val stream = info.audioStreams
+                    .filter { it.format?.mimeType?.contains("mp4", ignoreCase = true) == true }
+                    .maxByOrNull { it.bitrate }
+                    ?: info.audioStreams.maxByOrNull { it.bitrate }
+                    ?: throw IllegalStateException("No downloadable audio stream found")
+
+                val isMp4 = stream.format?.mimeType?.contains("mp4", ignoreCase = true) == true
+                val ext = if (isMp4) "m4a" else "webm"
+                val mimeType = if (isMp4) "audio/mp4" else "audio/webm"
+                val safeBase = "${playable.title} - ${playable.artist}"
+                    .replace(Regex("""[\\/:*?"<>|]"""), "_")
+                    .trim()
+                    .take(90)
+                    .ifBlank { playable.videoId }
+                val fileName = "$safeBase.$ext"
+
+                val clenFromUrl = runCatching {
+                    Uri.parse(stream.content).getQueryParameter("clen")?.toLongOrNull()
+                }.getOrNull()?.takeIf { it > 0L }
+                val expectedBytes = clenFromUrl
+                    ?: stream.itagItem?.contentLength?.takeIf { it > 0L }
+                    ?: -1L
+                val durationSec = playable.duration.takeIf { it > 0L } ?: info.duration.takeIf { it > 0L } ?: 180L
+                val estimatedBytes = (durationSec * (stream.bitrate.takeIf { it > 0 } ?: 128_000).toLong() / 8L)
+                    .coerceAtLeast(100_000L)
+
+                val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                val tempFile = File(context.cacheDir, "dl_${playable.videoId}_${System.currentTimeMillis()}.$ext")
                 try {
-                    mediaHttpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
-                        val body = resp.body ?: throw IllegalStateException("Empty stream body")
-                        val total = body.contentLength()
-                        resolver.openOutputStream(uri, "w")?.use { out ->
-                            body.byteStream().use { input ->
-                                val buf = ByteArray(16 * 1024)
-                                var downloaded = 0L
-                                var lastReported = -1f
-                                while (true) {
-                                    val read = input.read(buf)
-                                    if (read == -1) break
-                                    out.write(buf, 0, read)
-                                    downloaded += read
-                                    if (total > 0L) {
-                                        val p = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                                        if (p - lastReported >= 0.02f || p >= 1f) {
-                                            lastReported = p
-                                            onProgress(p)
-                                        }
-                                    }
-                                }
-                            }
-                        } ?: throw IllegalStateException("Cannot open output stream")
-                    }
-                    resolver.update(
-                        uri,
-                        ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) },
-                        null,
-                        null,
-                    )
-                    runCatching {
-                        resolver.query(uri, arrayOf(MediaStore.Audio.Media.DATA), null, null, null)?.use { c ->
-                            if (c.moveToFirst()) {
-                                val dataPath = c.getString(0)
-                                if (!dataPath.isNullOrBlank()) {
-                                    MediaScannerConnection.scanFile(context, arrayOf(dataPath), arrayOf(mimeType), null)
-                                }
+                    BufferedOutputStream(FileOutputStream(tempFile), 32 * 1024).use { out ->
+                        var downloaded = 0L
+                        var lastReportedBytes = 0L
+                        val buf = ByteArray(16 * 1024)
+
+                        fun reportBytes(denom: Long) {
+                            if (downloaded - lastReportedBytes >= 32 * 1024L || (denom > 0L && downloaded >= denom)) {
+                                lastReportedBytes = downloaded
+                                val frac = (downloaded.toFloat() / denom.toFloat()).coerceIn(0f, 1f)
+                                onProgress(0.10f + 0.80f * frac)
                             }
                         }
-                    }
-                } catch (e: Exception) {
-                    runCatching { resolver.delete(uri, null, null) }
-                    throw e
-                }
-            } else {
-                val outDir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-                    "VidMax",
-                ).apply { if (!exists()) mkdirs() }
-                val dest = File(outDir, fileName)
-                try {
-                    mediaHttpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
-                        val body = resp.body ?: throw IllegalStateException("Empty stream body")
-                        val total = body.contentLength()
-                        FileOutputStream(dest).use { out ->
-                            body.byteStream().use { input ->
-                                val buf = ByteArray(16 * 1024)
-                                var downloaded = 0L
-                                var lastReported = -1f
-                                while (true) {
-                                    val read = input.read(buf)
-                                    if (read == -1) break
-                                    out.write(buf, 0, read)
-                                    downloaded += read
-                                    if (total > 0L) {
-                                        val p = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                                        if (p - lastReported >= 0.02f || p >= 1f) {
-                                            lastReported = p
-                                            onProgress(p)
+
+                        if (expectedBytes > 0L) {
+                            val chunkSize = 512L * 1024L
+                            var start = 0L
+                            while (start < expectedBytes) {
+                                val end = minOf(start + chunkSize - 1L, expectedBytes - 1L)
+                                val req = Request.Builder()
+                                    .url(stream.content)
+                                    .header("User-Agent", ua)
+                                    .header("Range", "bytes=$start-$end")
+                                    .get()
+                                    .build()
+                                val finishedEarly = mediaHttpClient.newCall(req).execute().use { resp ->
+                                    if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+                                    val body = resp.body ?: throw IllegalStateException("Empty stream body")
+                                    val isFullBody = start == 0L && resp.code == 200
+                                    val denom = if (isFullBody) {
+                                        body.contentLength().takeIf { it > 0L } ?: expectedBytes
+                                    } else {
+                                        expectedBytes
+                                    }
+                                    body.byteStream().use { input ->
+                                        while (true) {
+                                            val read = input.read(buf)
+                                            if (read == -1) break
+                                            out.write(buf, 0, read)
+                                            downloaded += read
+                                            reportBytes(denom)
                                         }
+                                    }
+                                    isFullBody
+                                }
+                                if (finishedEarly) break
+                                start = end + 1L
+                            }
+                        } else {
+                            val req = Request.Builder()
+                                .url(stream.content)
+                                .header("User-Agent", ua)
+                                .get()
+                                .build()
+                            mediaHttpClient.newCall(req).execute().use { resp ->
+                                if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+                                val body = resp.body ?: throw IllegalStateException("Empty stream body")
+                                val denom = body.contentLength().takeIf { it > 0L } ?: estimatedBytes
+                                body.byteStream().use { input ->
+                                    while (true) {
+                                        val read = input.read(buf)
+                                        if (read == -1) break
+                                        out.write(buf, 0, read)
+                                        downloaded += read
+                                        reportBytes(denom)
                                     }
                                 }
                             }
                         }
+                        out.flush()
                     }
-                    MediaScannerConnection.scanFile(context, arrayOf(dest.absolutePath), arrayOf(mimeType), null)
-                } catch (e: Exception) {
-                    runCatching { dest.delete() }
-                    throw e
+
+                    onProgress(0.93f)
+                    val coverJpeg = coverDeferred.await()
+                    if (isMp4) {
+                        OfflineArtworkManager.embedM4aMetadataAndCover(
+                            audioFile = tempFile,
+                            title = playable.title,
+                            artist = playable.artist,
+                            album = "VidMax Music",
+                            coverJpeg = coverJpeg,
+                        )
+                    }
+
+                    onProgress(0.96f)
+                    var resolvedDataPath: String? = null
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val resolver = context.contentResolver
+                        val values = ContentValues().apply {
+                            put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                            put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
+                            put(MediaStore.Audio.Media.TITLE, playable.title)
+                            put(MediaStore.Audio.Media.ARTIST, playable.artist)
+                            put(MediaStore.Audio.Media.ALBUM, "VidMax Music")
+                            put(MediaStore.Audio.Media.DURATION, durationSec * 1000L)
+                            put(MediaStore.Audio.Media.IS_MUSIC, 1)
+                            put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/VidMax/")
+                            put(MediaStore.Audio.Media.IS_PENDING, 1)
+                        }
+                        val uri: Uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                            ?: throw IllegalStateException("Failed to create file in Music/VidMax")
+                        try {
+                            resolver.openOutputStream(uri, "w")?.use { out ->
+                                FileInputStream(tempFile).use { input ->
+                                    input.copyTo(out, 32 * 1024)
+                                }
+                            } ?: throw IllegalStateException("Cannot open output stream")
+                            resolver.update(
+                                uri,
+                                ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) },
+                                null,
+                                null,
+                            )
+                            resolvedDataPath = runCatching {
+                                resolver.query(uri, arrayOf(MediaStore.Audio.Media.DATA), null, null, null)?.use { c ->
+                                    if (c.moveToFirst()) c.getString(0) else null
+                                }
+                            }.getOrNull()
+                        } catch (e: Exception) {
+                            runCatching { resolver.delete(uri, null, null) }
+                            throw e
+                        }
+                    } else {
+                        val outDir = File(
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                            "VidMax",
+                        ).apply { if (!exists()) mkdirs() }
+                        val dest = File(outDir, fileName)
+                        try {
+                            FileInputStream(tempFile).use { input ->
+                                FileOutputStream(dest).use { out ->
+                                    input.copyTo(out, 32 * 1024)
+                                }
+                            }
+                            resolvedDataPath = dest.absolutePath
+                        } catch (e: Exception) {
+                            runCatching { dest.delete() }
+                            throw e
+                        }
+                    }
+
+                    if (coverJpeg != null && coverJpeg.isNotEmpty()) {
+                        OfflineArtworkManager.saveDownloadedCover(
+                            context = context,
+                            filePath = resolvedDataPath,
+                            fileName = fileName,
+                            title = playable.title,
+                            jpegBytes = coverJpeg,
+                        )
+                    }
+
+                    if (!resolvedDataPath.isNullOrBlank()) {
+                        withTimeoutOrNull(2500L) {
+                            suspendCancellableCoroutine<Unit> { cont ->
+                                MediaScannerConnection.scanFile(
+                                    context,
+                                    arrayOf(resolvedDataPath),
+                                    arrayOf(mimeType),
+                                ) { _, _ ->
+                                    if (cont.isActive) cont.resume(Unit)
+                                }
+                            }
+                        }
+                    }
+
+                    onProgress(1f)
+                    "Music/VidMax/$fileName"
+                } finally {
+                    runCatching { tempFile.delete() }
                 }
             }
-
-            onProgress(1f)
-            "Music/VidMax/$fileName"
         }
     }
 

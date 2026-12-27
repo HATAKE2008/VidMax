@@ -1,8 +1,12 @@
 package com.vidmax.player.viewmodel
 
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
@@ -12,6 +16,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.vidmax.player.R
 import com.vidmax.player.data.model.LyricLine
 import com.vidmax.player.data.model.OnlineDownloadStatus
 import com.vidmax.player.data.model.OnlineRepeatMode
@@ -53,6 +58,8 @@ data class OnlinePlayerUiState(
     val plainLyrics: String? = null,
     val downloadStatus: OnlineDownloadStatus = OnlineDownloadStatus.IDLE,
     val downloadProgress: Float = 0f,
+    val downloadingSong: SongItem? = null,
+    val downloadedVideoIds: Set<String> = emptySet(),
 )
 
 @HiltViewModel
@@ -522,36 +529,129 @@ class MusicPlayerViewModel @Inject constructor(
         loadLyricsFor(song)
     }
 
+    private fun ensureDownloadChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                val nm = getApplication<Application>().getSystemService(NotificationManager::class.java) ?: return
+                val ch = NotificationChannel(
+                    DOWNLOAD_CHANNEL_ID,
+                    getApplication<Application>().getString(R.string.oms_action_download_song),
+                    NotificationManager.IMPORTANCE_LOW,
+                )
+                nm.createNotificationChannel(ch)
+            }
+        }
+    }
+
+    private fun postDownloadNotification(
+        title: String,
+        progressPct: Int,
+        ongoing: Boolean,
+        contentText: String,
+    ) {
+        runCatching {
+            ensureDownloadChannel()
+            val app = getApplication<Application>()
+            val nm = app.getSystemService(NotificationManager::class.java) ?: return
+            val builder = NotificationCompat.Builder(app, DOWNLOAD_CHANNEL_ID)
+                .setSmallIcon(
+                    if (ongoing) android.R.drawable.stat_sys_download
+                    else android.R.drawable.stat_sys_download_done
+                )
+                .setContentTitle(title)
+                .setContentText(contentText)
+                .setOnlyAlertOnce(true)
+                .setOngoing(ongoing)
+                .setAutoCancel(!ongoing)
+            if (ongoing) {
+                builder.setProgress(100, progressPct.coerceIn(0, 100), progressPct <= 4)
+            } else {
+                builder.setProgress(0, 0, false)
+            }
+            nm.notify(DOWNLOAD_NOTIFICATION_ID, builder.build())
+        }
+    }
+
     fun downloadCurrentSong(onComplete: ((Result<String>) -> Unit)? = null) {
         val song = _uiState.value.currentSong ?: return
+        downloadSong(song, onComplete)
+    }
+
+    fun downloadSong(song: SongItem, onComplete: ((Result<String>) -> Unit)? = null) {
         if (_uiState.value.downloadStatus == OnlineDownloadStatus.DOWNLOADING) return
+        val app = getApplication<Application>()
         downloadJob?.cancel()
         downloadJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 downloadStatus = OnlineDownloadStatus.DOWNLOADING,
                 downloadProgress = 0.02f,
+                downloadingSong = song,
             )
+            postDownloadNotification(
+                title = song.title,
+                progressPct = 2,
+                ongoing = true,
+                contentText = app.getString(R.string.omp_downloading_pct, 2),
+            )
+            var lastNotifiedPct = 2
             val result = repository.downloadSongToMusicFolder(song) { progress ->
-                _uiState.value = _uiState.value.copy(downloadProgress = progress)
+                val clamped = progress.coerceIn(0f, 1f)
+                _uiState.value = _uiState.value.copy(downloadProgress = clamped)
+                val pct = (clamped * 100f).toInt().coerceIn(0, 100)
+                if (pct - lastNotifiedPct >= 3 || pct >= 93) {
+                    lastNotifiedPct = pct
+                    val text = if (clamped >= 0.92f) {
+                        app.getString(R.string.omp_embedding_cover)
+                    } else {
+                        app.getString(R.string.omp_downloading_pct, pct)
+                    }
+                    postDownloadNotification(
+                        title = song.title,
+                        progressPct = pct,
+                        ongoing = true,
+                        contentText = text,
+                    )
+                }
             }
-            result.onSuccess {
+            result.onSuccess { savedPath ->
                 downloadedIds.add(song.videoId)
-                if (_uiState.value.currentSong?.videoId == song.videoId) {
-                    _uiState.value = _uiState.value.copy(
-                        downloadStatus = OnlineDownloadStatus.SAVED,
-                        downloadProgress = 1f,
-                    )
-                }
-            }.onFailure {
-                if (_uiState.value.currentSong?.videoId == song.videoId) {
-                    _uiState.value = _uiState.value.copy(
-                        downloadStatus = OnlineDownloadStatus.ERROR,
-                        downloadProgress = 0f,
-                    )
-                }
+                val updatedIds = downloadedIds.toSet()
+                _uiState.value = _uiState.value.copy(
+                    downloadStatus = if (_uiState.value.currentSong?.videoId == song.videoId || _uiState.value.downloadingSong?.videoId == song.videoId) {
+                        OnlineDownloadStatus.SAVED
+                    } else {
+                        _uiState.value.downloadStatus
+                    },
+                    downloadProgress = 1f,
+                    downloadingSong = null,
+                    downloadedVideoIds = updatedIds,
+                )
+                postDownloadNotification(
+                    title = song.title,
+                    progressPct = 100,
+                    ongoing = false,
+                    contentText = app.getString(R.string.omp_download_saved, savedPath),
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    downloadStatus = OnlineDownloadStatus.ERROR,
+                    downloadProgress = 0f,
+                    downloadingSong = null,
+                )
+                postDownloadNotification(
+                    title = song.title,
+                    progressPct = 0,
+                    ongoing = false,
+                    contentText = err.localizedMessage ?: app.getString(R.string.omp_download_failed),
+                )
             }
             onComplete?.invoke(result)
         }
+    }
+
+    companion object {
+        private const val DOWNLOAD_CHANNEL_ID = "vidmax_download_channel"
+        private const val DOWNLOAD_NOTIFICATION_ID = 2002
     }
 
     private fun loadRelatedSongs(videoId: String) {

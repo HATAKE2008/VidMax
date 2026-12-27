@@ -176,20 +176,9 @@ fun WavyPlayerScreen(
 
   LaunchedEffect(currentPath, isScreenReady) {
     if (isScreenReady && currentPath.isNotEmpty()) {
-      withContext(Dispatchers.IO) {
-        try {
-          val retriever = MediaMetadataRetriever()
-          val uri =
-              if (currentPath.startsWith("/")) Uri.fromFile(File(currentPath))
-              else Uri.parse(currentPath)
-          retriever.setDataSource(context, uri)
-          val art = retriever.embeddedPicture
-          albumArtBitmap =
-              if (art != null) BitmapFactory.decodeByteArray(art, 0, art.size) else null
-          retriever.release()
-        } catch (e: Exception) {
-          albumArtBitmap = null
-        }
+      val art = com.vidmax.player.utils.OfflineArtworkManager.getArtwork(context, currentPath)
+      albumArtBitmap = withContext(Dispatchers.Default) {
+        art?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
       }
     }
   }
@@ -209,6 +198,7 @@ fun WavyPlayerScreen(
                   if (file.exists() && file.delete()) {
                     Toast.makeText(context, context.getString(R.string.player_audio_deleted), Toast.LENGTH_SHORT).show()
                     viewModel.pauseAudio()
+                    viewModel.refreshAudio()
                     onBack()
                   }
                 } catch (e: Exception) {

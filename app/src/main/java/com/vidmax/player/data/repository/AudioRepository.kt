@@ -62,8 +62,10 @@ class AudioRepository(private val contentResolver: ContentResolver) {
                 path.contains("Voice Recorder", ignoreCase = true) ||
                 path.contains("CallRecord", ignoreCase = true)
 
-        // ম্যাজিক: ১০ সেকেন্ডের বড় হতে হবে এবং ভয়েস নোট হওয়া যাবে না
-        if (duration >= 10000 && !isVoiceNote) {
+        val isVidMaxDownload = path.contains("/VidMax", ignoreCase = true)
+
+        // ম্যাজিক: ১০ সেকেন্ডের বড় হতে হবে (অথবা সদ্য ডাউনলোড করা VidMax ফাইল) এবং ভয়েস নোট হওয়া যাবে না
+        if ((duration >= 10000L || (duration <= 0L && isVidMaxDownload)) && !isVoiceNote) {
           val id = it.getLong(idColumn)
           val title = it.getString(titleColumn) ?: "Unknown"
 

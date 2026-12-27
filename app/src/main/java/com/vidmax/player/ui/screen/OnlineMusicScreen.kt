@@ -128,6 +128,7 @@ import com.vidmax.player.R
 import com.vidmax.player.data.model.ArtistItem
 import com.vidmax.player.data.model.CuratedMix
 import com.vidmax.player.data.model.EditorialPick
+import com.vidmax.player.data.model.OnlineDownloadStatus
 import com.vidmax.player.data.model.OnlineSearchFilter
 import com.vidmax.player.data.model.RemotePlaylistCard
 import com.vidmax.player.data.model.SongItem
@@ -301,6 +302,7 @@ fun OnlineMusicScreen(
     onOpenFullPlayer: () -> Unit,
     onSettingsClick: () -> Unit,
     libraryViewModel: LibraryViewModel? = null,
+    onAudioSaved: (() -> Unit)? = null,
 ) {
     val searchState by searchViewModel.uiState.collectAsState()
     val homeState by homeViewModel.uiState.collectAsState()
@@ -719,11 +721,110 @@ fun OnlineMusicScreen(
             }
         }
 
+        // Floating Download Progress Banner
+        AnimatedVisibility(
+            visible = playerState.downloadStatus == OnlineDownloadStatus.DOWNLOADING && playerState.downloadingSong != null,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(
+                    bottom = if (playerState.currentSong != null) 168.dp else 94.dp,
+                    start = 16.dp,
+                    end = 16.dp,
+                )
+                .zIndex(7.5f),
+        ) {
+            playerState.downloadingSong?.let { dlSong ->
+                val pct = (playerState.downloadProgress * 100f).toInt().coerceIn(0, 100)
+                val statusLabel = if (playerState.downloadProgress >= 0.92f) {
+                    stringResource(R.string.omp_embedding_cover)
+                } else {
+                    stringResource(R.string.omp_downloading_pct, pct)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(8.dp, RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.surfaceContainerHigh)
+                        .border(0.7.dp, colors.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ArtworkImage(
+                        videoId = dlSong.videoId,
+                        fallbackUrl = dlSong.thumbnailUrl,
+                        contentDescription = dlSong.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(colors.surfaceVariant),
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = dlSong.title,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "$pct%",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.primary,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(colors.primary.copy(alpha = 0.2f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(playerState.downloadProgress.coerceIn(0.03f, 1f))
+                                    .clip(CircleShape)
+                                    .background(colors.primary),
+                            )
+                        }
+                        Text(
+                            text = statusLabel,
+                            fontSize = 11.sp,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = if (playerState.currentSong != null) 168.dp else 102.dp, start = 16.dp, end = 16.dp)
+                .padding(
+                    bottom = when {
+                        playerState.downloadStatus == OnlineDownloadStatus.DOWNLOADING && playerState.currentSong != null -> 244.dp
+                        playerState.currentSong != null || playerState.downloadStatus == OnlineDownloadStatus.DOWNLOADING -> 168.dp
+                        else -> 102.dp
+                    },
+                    start = 16.dp,
+                    end = 16.dp,
+                )
                 .zIndex(8f),
         )
 
@@ -731,9 +832,15 @@ fun OnlineMusicScreen(
         actionSheetSong?.let { song ->
             val isFav = homeState.favorites.any { it.videoId == song.videoId } ||
                 (playerState.currentSong?.videoId == song.videoId && playerState.isFavorite)
+            val isDownloaded = song.videoId in playerState.downloadedVideoIds
+            val isDownloadingThis = playerState.downloadStatus == OnlineDownloadStatus.DOWNLOADING &&
+                playerState.downloadingSong?.videoId == song.videoId
             SongQuickActionsSheet(
                 song = song,
                 isFavorite = isFav,
+                isDownloaded = isDownloaded,
+                isDownloading = isDownloadingThis,
+                downloadProgress = playerState.downloadProgress,
                 onDismiss = { actionSheetSong = null },
                 onPlayNext = {
                     actionSheetSong = null
@@ -760,6 +867,33 @@ fun OnlineMusicScreen(
                 onStartRadio = {
                     actionSheetSong = null
                     handleStartRadio(song)
+                },
+                onDownload = {
+                    actionSheetSong = null
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            context.getString(R.string.omp_download_started),
+                            duration = SnackbarDuration.Short,
+                        )
+                    }
+                    playerViewModel.downloadSong(song) { res ->
+                        res.onSuccess { savedPath ->
+                            onAudioSaved?.invoke()
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    context.getString(R.string.omp_download_saved, savedPath),
+                                    duration = SnackbarDuration.Long,
+                                )
+                            }
+                        }.onFailure { err ->
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    err.localizedMessage ?: context.getString(R.string.omp_download_failed),
+                                    duration = SnackbarDuration.Short,
+                                )
+                            }
+                        }
+                    }
                 },
                 onToggleFavorite = {
                     actionSheetSong = null
@@ -3294,10 +3428,14 @@ private fun ArtistDetailScreen(
 private fun SongQuickActionsSheet(
     song: SongItem,
     isFavorite: Boolean,
+    isDownloaded: Boolean,
+    isDownloading: Boolean,
+    downloadProgress: Float,
     onDismiss: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onStartRadio: () -> Unit,
+    onDownload: () -> Unit,
     onToggleFavorite: () -> Unit,
     onHideArtist: () -> Unit,
     onShare: () -> Unit,
@@ -3367,6 +3505,17 @@ private fun SongQuickActionsSheet(
             SheetActionRow(R.drawable.ic_tabler_playlist_add, stringResource(R.string.oms_action_play_next), onPlayNext)
             SheetActionRow(R.drawable.ic_tabler_playlist, stringResource(R.string.oms_action_add_to_queue), onAddToQueue)
             SheetActionRow(R.drawable.ic_tabler_broadcast, stringResource(R.string.oms_action_start_radio), onStartRadio)
+            val dlPct = (downloadProgress * 100f).toInt().coerceIn(0, 100)
+            SheetActionRow(
+                iconRes = if (isDownloaded) R.drawable.ic_tabler_check else R.drawable.ic_tabler_download,
+                label = when {
+                    isDownloading && downloadProgress >= 0.92f -> stringResource(R.string.omp_embedding_cover)
+                    isDownloading -> stringResource(R.string.omp_downloading_pct, dlPct)
+                    isDownloaded -> stringResource(R.string.oms_action_downloaded)
+                    else -> stringResource(R.string.oms_action_download_song)
+                },
+                onClick = onDownload,
+            )
             SheetActionRow(
                 iconRes = if (isFavorite) R.drawable.ic_tabler_heart_filled else R.drawable.ic_tabler_heart,
                 label = if (isFavorite) stringResource(R.string.oms_action_remove_favorite) else stringResource(R.string.oms_action_add_favorite),

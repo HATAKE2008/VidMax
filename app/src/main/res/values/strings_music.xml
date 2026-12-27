@@ -204,6 +204,21 @@
     <string name="omp_options_title">Player Options</string>
     <string name="omp_download_action">Download to Music/VidMax</string>
     <string name="omp_retry_lyrics">Retry Lyrics</string>
+    <string name="omp_downloading_pct">Downloading %1$d%%</string>
+    <string name="omp_embedding_cover">Embedding cover art…</string>
+    <string name="oms_action_download_song">Download Song</string>
+    <string name="oms_action_downloaded">Downloaded</string>
+    <string name="msc_sort_newest">Newest</string>
+    <string name="msc_sort_title">Title A–Z</string>
+    <string name="msc_sort_artist">Artist A–Z</string>
+    <string name="msc_sort_duration">Duration</string>
+    <string name="msc_sort_size">Size</string>
+    <string name="msc_action_play_all">Play All</string>
+    <string name="msc_action_shuffle">Shuffle</string>
+    <string name="msc_action_favorite">Add to Favorites</string>
+    <string name="msc_action_unfavorite">Remove Favorite</string>
+    <string name="msc_action_remove_from_playlist">Remove from Playlist</string>
+    <string name="msc_action_song_info">Song Info</string>
 
 
     <!-- ============ NetworkScreen (net_) ============ -->
