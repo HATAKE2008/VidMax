@@ -206,6 +206,15 @@
     <string name="omp_retry_lyrics">लिरिक्स फिर से खोजें</string>
     <string name="omp_downloading_pct">डाउनलोड हो रहा है %1$d%%</string>
     <string name="omp_embedding_cover">कवर आर्ट जोड़ा जा रहा है…</string>
+    <string name="omp_tab_player">प्लेयर</string>
+    <string name="omp_tab_lyrics">लिरिक्स</string>
+    <string name="omp_tab_up_next">अगला</string>
+    <string name="omp_action_like">पसंद</string>
+    <string name="omp_action_liked">पसंदीदा</string>
+    <string name="omp_action_save">सेव</string>
+    <string name="omp_action_radio">रेडियो</string>
+    <string name="omp_action_share">शेयर</string>
+    <string name="omp_live_lyrics_tap">सिंक किए गए लिरिक्स के लिए टैप करें</string>
     <string name="oms_action_download_song">गाना डाउनलोड करें</string>
     <string name="oms_action_downloaded">डाउनलोड हो चुका है</string>
     <string name="msc_sort_newest">नवीनतम</string>

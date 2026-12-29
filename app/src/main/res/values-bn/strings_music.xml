@@ -206,6 +206,15 @@
     <string name="omp_retry_lyrics">আবার লিরিক্স খুঁজুন</string>
     <string name="omp_downloading_pct">ডাউনলোড হচ্ছে %1$d%%</string>
     <string name="omp_embedding_cover">কভার আর্ট যোগ হচ্ছে…</string>
+    <string name="omp_tab_player">প্লেয়ার</string>
+    <string name="omp_tab_lyrics">লিরিক্স</string>
+    <string name="omp_tab_up_next">পরবর্তী</string>
+    <string name="omp_action_like">পছন্দ</string>
+    <string name="omp_action_liked">পছন্দ করা</string>
+    <string name="omp_action_save">সেভ</string>
+    <string name="omp_action_radio">রেডিও</string>
+    <string name="omp_action_share">শেয়ার</string>
+    <string name="omp_live_lyrics_tap">সিঙ্কড লিরিক্স দেখতে ট্যাপ করুন</string>
     <string name="oms_action_download_song">গান ডাউনলোড করুন</string>
     <string name="oms_action_downloaded">ডাউনলোড হয়েছে</string>
     <string name="msc_sort_newest">নতুন আগে</string>

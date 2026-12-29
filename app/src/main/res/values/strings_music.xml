@@ -206,6 +206,15 @@
     <string name="omp_retry_lyrics">Retry Lyrics</string>
     <string name="omp_downloading_pct">Downloading %1$d%%</string>
     <string name="omp_embedding_cover">Embedding cover art…</string>
+    <string name="omp_tab_player">Player</string>
+    <string name="omp_tab_lyrics">Lyrics</string>
+    <string name="omp_tab_up_next">Up Next</string>
+    <string name="omp_action_like">Like</string>
+    <string name="omp_action_liked">Liked</string>
+    <string name="omp_action_save">Save</string>
+    <string name="omp_action_radio">Radio</string>
+    <string name="omp_action_share">Share</string>
+    <string name="omp_live_lyrics_tap">Tap for synced lyrics</string>
     <string name="oms_action_download_song">Download Song</string>
     <string name="oms_action_downloaded">Downloaded</string>
     <string name="msc_sort_newest">Newest</string>
