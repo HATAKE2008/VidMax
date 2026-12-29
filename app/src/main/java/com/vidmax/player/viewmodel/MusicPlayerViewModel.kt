@@ -15,12 +15,20 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.vidmax.player.R
 import com.vidmax.player.data.model.LyricLine
 import com.vidmax.player.data.model.OnlineDownloadStatus
 import com.vidmax.player.data.model.OnlineRepeatMode
 import com.vidmax.player.data.model.SongItem
+import com.vidmax.player.data.repository.AudioStreamCandidate
 import com.vidmax.player.data.repository.MusicRepository
 import com.vidmax.player.service.PlaybackSessionBridge
 import com.vidmax.player.service.QueueForwardingPlayer
@@ -71,7 +79,10 @@ class MusicPlayerViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(OnlinePlayerUiState())
     val uiState: StateFlow<OnlinePlayerUiState> = _uiState.asStateFlow()
 
-    private val streamUrlCache = mutableMapOf<String, String>()
+    private val streamCandidatesCache = mutableMapOf<String, List<AudioStreamCandidate>>()
+    private var activeCandidates: List<AudioStreamCandidate> = emptyList()
+    private var activeCandidateIndex: Int = 0
+    private var attemptedAlternateRescue: Boolean = false
     private val downloadedIds = mutableSetOf<String>()
     private var unshuffledQueue: List<SongItem> = emptyList()
 
@@ -100,6 +111,49 @@ class MusicPlayerViewModel @Inject constructor(
         return builder.build()
     }
 
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private fun createYouTubeMediaSourceFactory(): DefaultMediaSourceFactory {
+        val baseHttpFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+
+        val clientAwareFactory = DataSource.Factory {
+            val delegate: HttpDataSource = baseHttpFactory.createDataSource()
+            object : DataSource {
+                override fun addTransferListener(transferListener: TransferListener) {
+                    delegate.addTransferListener(transferListener)
+                }
+
+                override fun open(dataSpec: DataSpec): Long {
+                    val (ua, isWeb) = MusicRepository.resolveClientInfo(dataSpec.uri.toString())
+                    delegate.setRequestProperty("User-Agent", ua)
+                    if (isWeb) {
+                        delegate.setRequestProperty("Origin", "https://www.youtube.com")
+                        delegate.setRequestProperty("Referer", "https://www.youtube.com/")
+                    } else {
+                        delegate.clearRequestProperty("Origin")
+                        delegate.clearRequestProperty("Referer")
+                    }
+                    return delegate.open(dataSpec)
+                }
+
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                    delegate.read(buffer, offset, length)
+
+                override fun getUri(): Uri? = delegate.uri
+
+                override fun getResponseHeaders(): Map<String, List<String>> = delegate.responseHeaders
+
+                override fun close() {
+                    delegate.close()
+                }
+            }
+        }
+        return DefaultMediaSourceFactory(clientAwareFactory)
+    }
+
+    @androidx.annotation.OptIn(UnstableApi::class)
     private fun getOrCreatePlayer(): ExoPlayer {
         if (exoPlayer == null) {
             val audioAttrs = AudioAttributes.Builder()
@@ -107,6 +161,7 @@ class MusicPlayerViewModel @Inject constructor(
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                 .build()
             val player = ExoPlayer.Builder(getApplication())
+                .setMediaSourceFactory(createYouTubeMediaSourceFactory())
                 .setAudioAttributes(audioAttrs, true)
                 .setHandleAudioBecomingNoisy(true)
                 .build()
@@ -115,7 +170,8 @@ class MusicPlayerViewModel @Inject constructor(
                         override fun onPlaybackStateChanged(playbackState: Int) {
                             if (playbackState == Player.STATE_READY) {
                                 _uiState.value = _uiState.value.copy(
-                                    duration = duration.coerceAtLeast(0L)
+                                    duration = duration.coerceAtLeast(0L),
+                                    error = null,
                                 )
                                 applyBoostForSession(audioSessionId)
                             } else if (playbackState == Player.STATE_ENDED) {
@@ -130,6 +186,57 @@ class MusicPlayerViewModel @Inject constructor(
 
                         override fun onPlayerError(error: PlaybackException) {
                             stopPositionTicker()
+                            val nextIdx = activeCandidateIndex + 1
+                            if (nextIdx < activeCandidates.size) {
+                                activeCandidateIndex = nextIdx
+                                val fallbackUrl = activeCandidates[nextIdx].url
+                                _uiState.value = _uiState.value.copy(
+                                    isLoadingStream = true,
+                                    error = null,
+                                )
+                                startPlayback(fallbackUrl)
+                                return
+                            }
+
+                            val currentSong = _uiState.value.currentSong
+                            if (!attemptedAlternateRescue && currentSong != null) {
+                                attemptedAlternateRescue = true
+                                streamCandidatesCache.remove(currentSong.videoId)
+                                _uiState.value = _uiState.value.copy(
+                                    isLoadingStream = true,
+                                    error = null,
+                                )
+                                viewModelScope.launch {
+                                    repository.resolvePlayableStreams(
+                                        song = currentSong,
+                                        allowAlternateRescue = true,
+                                        forceAlternateFirst = true,
+                                    ).onSuccess { resolved ->
+                                        if (_uiState.value.currentSong?.videoId == currentSong.videoId &&
+                                            resolved.candidates.isNotEmpty()
+                                        ) {
+                                            streamCandidatesCache[currentSong.videoId] = resolved.candidates
+                                            activeCandidates = resolved.candidates
+                                            activeCandidateIndex = 0
+                                            startPlayback(resolved.candidates[0].url)
+                                        } else {
+                                            _uiState.value = _uiState.value.copy(
+                                                isLoadingStream = false,
+                                                isPlaying = false,
+                                                error = ErrorMessages.friendly(error.localizedMessage),
+                                            )
+                                        }
+                                    }.onFailure {
+                                        _uiState.value = _uiState.value.copy(
+                                            isLoadingStream = false,
+                                            isPlaying = false,
+                                            error = ErrorMessages.friendly(error.localizedMessage),
+                                        )
+                                    }
+                                }
+                                return
+                            }
+
                             _uiState.value = _uiState.value.copy(
                                 isLoadingStream = false,
                                 isPlaying = false,
@@ -243,25 +350,51 @@ class MusicPlayerViewModel @Inject constructor(
             repository.saveToHistory(playable)
             loadLyricsFor(playable)
 
-            val cachedUrl = streamUrlCache[playable.videoId]
-            if (cachedUrl != null) {
-                startPlayback(cachedUrl)
+            val cached = streamCandidatesCache[playable.videoId]?.filterNot { it.isExpired() }.orEmpty()
+            if (cached.isNotEmpty()) {
+                if (_uiState.value.currentSong?.videoId == playable.videoId) {
+                    activeCandidates = cached
+                    activeCandidateIndex = 0
+                    attemptedAlternateRescue = false
+                    startPlayback(cached[0].url)
+                }
                 loadRelatedSongs(playable.videoId)
                 return@launch
             }
 
-            repository.getAudioStreamUrl(playable.videoId)
-                .onSuccess { url ->
-                    streamUrlCache[playable.videoId] = url
-                    startPlayback(url)
+            repository.resolvePlayableStreams(playable, allowAlternateRescue = true)
+                .onSuccess { resolved ->
+                    streamCandidatesCache[playable.videoId] = resolved.candidates
+                    if (_uiState.value.currentSong?.videoId == playable.videoId) {
+                        activeCandidates = resolved.candidates
+                        activeCandidateIndex = 0
+                        attemptedAlternateRescue = (resolved.streamVideoId != playable.videoId)
+                        startPlayback(resolved.candidates[0].url)
+                    }
                     loadRelatedSongs(playable.videoId)
                 }
                 .onFailure { error ->
-                    _uiState.value = _uiState.value.copy(
-                        isLoadingStream = false,
-                        error = ErrorMessages.friendly(error.localizedMessage),
-                    )
+                    if (_uiState.value.currentSong?.videoId == playable.videoId) {
+                        _uiState.value = _uiState.value.copy(
+                            isLoadingStream = false,
+                            error = ErrorMessages.friendly(error.localizedMessage),
+                        )
+                    }
                 }
+        }
+    }
+
+    fun retryCurrentSong() {
+        val song = _uiState.value.currentSong ?: return
+        streamCandidatesCache.remove(song.videoId)
+        activeCandidates = emptyList()
+        activeCandidateIndex = 0
+        attemptedAlternateRescue = false
+        val idx = _uiState.value.queueIndex
+        if (idx in _uiState.value.queue.indices) {
+            playSongFromQueue(idx)
+        } else {
+            playSong(song)
         }
     }
 
@@ -362,20 +495,32 @@ class MusicPlayerViewModel @Inject constructor(
             repository.saveToHistory(playable)
             loadLyricsFor(playable)
 
-            val cachedUrl = streamUrlCache[playable.videoId]
-            if (cachedUrl != null) {
-                startPlayback(cachedUrl)
+            val cached = streamCandidatesCache[playable.videoId]?.filterNot { it.isExpired() }.orEmpty()
+            if (cached.isNotEmpty()) {
+                if (_uiState.value.currentSong?.videoId == playable.videoId) {
+                    activeCandidates = cached
+                    activeCandidateIndex = 0
+                    attemptedAlternateRescue = false
+                    startPlayback(cached[0].url)
+                }
             } else {
-                repository.getAudioStreamUrl(playable.videoId)
-                    .onSuccess { url ->
-                        streamUrlCache[playable.videoId] = url
-                        startPlayback(url)
+                repository.resolvePlayableStreams(playable, allowAlternateRescue = true)
+                    .onSuccess { resolved ->
+                        streamCandidatesCache[playable.videoId] = resolved.candidates
+                        if (_uiState.value.currentSong?.videoId == playable.videoId) {
+                            activeCandidates = resolved.candidates
+                            activeCandidateIndex = 0
+                            attemptedAlternateRescue = (resolved.streamVideoId != playable.videoId)
+                            startPlayback(resolved.candidates[0].url)
+                        }
                     }
                     .onFailure { error ->
-                        _uiState.value = _uiState.value.copy(
-                            isLoadingStream = false,
-                            error = ErrorMessages.friendly(error.localizedMessage),
-                        )
+                        if (_uiState.value.currentSong?.videoId == playable.videoId) {
+                            _uiState.value = _uiState.value.copy(
+                                isLoadingStream = false,
+                                error = ErrorMessages.friendly(error.localizedMessage),
+                            )
+                        }
                     }
             }
 
@@ -698,10 +843,12 @@ class MusicPlayerViewModel @Inject constructor(
         viewModelScope.launch {
             val playable = repository.ensurePlayableSong(song)
             if (playable.videoId.startsWith("am:")) return@launch
-            if (streamUrlCache.containsKey(playable.videoId)) return@launch
-            repository.getAudioStreamUrl(playable.videoId).onSuccess { url ->
-                streamUrlCache[playable.videoId] = url
-            }
+            val existing = streamCandidatesCache[playable.videoId]?.filterNot { it.isExpired() }.orEmpty()
+            if (existing.isNotEmpty()) return@launch
+            repository.resolvePlayableStreams(playable, allowAlternateRescue = false)
+                .onSuccess { resolved ->
+                    streamCandidatesCache[playable.videoId] = resolved.candidates
+                }
         }
     }
 
@@ -729,6 +876,7 @@ class MusicPlayerViewModel @Inject constructor(
             resolvedStreamUrl = url,
             isLoadingStream = false,
             isPlaying = true,
+            error = null,
             position = 0L,
             duration = 0L,
         )
@@ -784,6 +932,9 @@ class MusicPlayerViewModel @Inject constructor(
         PlaybackSessionBridge.deactivatePlayer(getApplication(), forwardingPlayer)
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
+        activeCandidates = emptyList()
+        activeCandidateIndex = 0
+        attemptedAlternateRescue = false
         unshuffledQueue = emptyList()
         _uiState.value = OnlinePlayerUiState()
     }

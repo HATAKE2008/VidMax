@@ -35,6 +35,8 @@ import org.schabi.newpipe.extractor.channel.ChannelInfoItem
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
+import org.schabi.newpipe.extractor.stream.AudioTrackType
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.io.BufferedOutputStream
@@ -48,6 +50,26 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import javax.inject.Inject
 import javax.inject.Singleton
+
+data class AudioStreamCandidate(
+    val url: String,
+    val userAgent: String,
+    val isWebClient: Boolean,
+    val isManifest: Boolean = false,
+    val isMp4: Boolean = false,
+    val bitrate: Int = 0,
+    val contentLength: Long = -1L,
+    val expireEpochSec: Long = 0L,
+) {
+    fun isExpired(nowSec: Long = System.currentTimeMillis() / 1000L): Boolean =
+        expireEpochSec > 0L && nowSec + 180L >= expireEpochSec
+}
+
+data class ResolvedSongStreams(
+    val playableSong: SongItem,
+    val streamVideoId: String,
+    val candidates: List<AudioStreamCandidate>,
+)
 
 @Singleton
 class MusicRepository @Inject constructor(
@@ -67,6 +89,12 @@ class MusicRepository @Inject constructor(
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
+        .build()
+    private val probeHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     // -------------------------------------------------------------------------
@@ -246,17 +274,203 @@ class MusicRepository @Inject constructor(
         }
     }
 
+    private fun extractCandidatesForVideoId(videoId: String): Pair<Long, List<AudioStreamCandidate>> {
+        val videoUrl = "https://www.youtube.com/watch?v=$videoId"
+        val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+        val durationSec = info.duration.coerceAtLeast(0L)
+
+        val progressive = info.audioStreams
+            .filter {
+                it.isUrl &&
+                    it.content.startsWith("http") &&
+                    it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP
+            }
+            .map { stream ->
+                val url = stream.content
+                val (ua, isWeb) = resolveClientInfo(url)
+                val mime = stream.format?.mimeType.orEmpty()
+                val isMp4 = mime.contains("mp4", ignoreCase = true) || mime.contains("m4a", ignoreCase = true)
+                val isOriginal = stream.audioTrackType == null || stream.audioTrackType == AudioTrackType.ORIGINAL
+                val clen = extractQueryParam(url, "clen")?.toLongOrNull()?.takeIf { it > 0L }
+                    ?: stream.itagItem?.contentLength?.takeIf { it > 0L }
+                    ?: -1L
+                val expireSec = extractQueryParam(url, "expire")?.toLongOrNull() ?: 0L
+                val cand = AudioStreamCandidate(
+                    url = url,
+                    userAgent = ua,
+                    isWebClient = isWeb,
+                    isManifest = false,
+                    isMp4 = isMp4,
+                    bitrate = stream.bitrate.coerceAtLeast(0),
+                    contentLength = clen,
+                    expireEpochSec = expireSec,
+                )
+                Triple(isOriginal, !isWeb && isMp4 && cand.bitrate >= 96_000, cand)
+            }
+            .sortedWith(
+                compareByDescending<Triple<Boolean, Boolean, AudioStreamCandidate>> { it.first }
+                    .thenByDescending { !it.third.isWebClient }
+                    .thenByDescending { it.second }
+                    .thenByDescending { it.third.isMp4 && it.third.bitrate >= 96_000 }
+                    .thenByDescending { it.third.bitrate },
+            )
+            .map { it.third }
+            .distinctBy { it.url }
+
+        val manifests = buildList {
+            info.hlsUrl?.takeIf { it.startsWith("http") }?.let { hls ->
+                val (ua, isWeb) = resolveClientInfo(hls)
+                add(
+                    AudioStreamCandidate(
+                        url = hls,
+                        userAgent = ua,
+                        isWebClient = isWeb,
+                        isManifest = true,
+                        expireEpochSec = extractQueryParam(hls, "expire")?.toLongOrNull() ?: 0L,
+                    ),
+                )
+            }
+            info.dashMpdUrl?.takeIf { it.startsWith("http") }?.let { dash ->
+                val (ua, isWeb) = resolveClientInfo(dash)
+                add(
+                    AudioStreamCandidate(
+                        url = dash,
+                        userAgent = ua,
+                        isWebClient = isWeb,
+                        isManifest = true,
+                        expireEpochSec = extractQueryParam(dash, "expire")?.toLongOrNull() ?: 0L,
+                    ),
+                )
+            }
+        }
+
+        return durationSec to (progressive + manifests)
+    }
+
+    private fun probeCandidateCode(candidate: AudioStreamCandidate): Int = runCatching {
+        val builder = Request.Builder()
+            .url(candidate.url)
+            .header("User-Agent", candidate.userAgent)
+            .get()
+        if (!candidate.isManifest) {
+            builder.header("Range", "bytes=0-1023")
+        }
+        if (candidate.isWebClient) {
+            builder.header("Origin", "https://www.youtube.com")
+            builder.header("Referer", "https://www.youtube.com/")
+        }
+        probeHttpClient.newCall(builder.build()).execute().use { resp -> resp.code }
+    }.getOrDefault(-1)
+
+    private fun orderAndVerifyCandidates(raw: List<AudioStreamCandidate>): List<AudioStreamCandidate> {
+        if (raw.isEmpty()) return emptyList()
+        val maxProbes = minOf(raw.size, 4)
+        val rejected = mutableSetOf<String>()
+        var verified: AudioStreamCandidate? = null
+
+        for (i in 0 until maxProbes) {
+            val cand = raw[i]
+            val code = probeCandidateCode(cand)
+            if (code in 200..299) {
+                verified = cand
+                break
+            }
+            if (code == 403 || code == 404 || code == 410) {
+                rejected.add(cand.url)
+            }
+        }
+
+        if (verified != null) {
+            val rest = raw.filter { it.url != verified.url && it.url !in rejected }
+            return listOf(verified) + rest
+        }
+
+        // If every probed candidate explicitly returned 403/404/410, trigger alternate rescue
+        if (rejected.size == maxProbes && rejected.size == raw.size) {
+            return emptyList()
+        }
+        return raw.filter { it.url !in rejected }
+    }
+
+    suspend fun resolvePlayableStreams(
+        song: SongItem,
+        allowAlternateRescue: Boolean = true,
+        forceAlternateFirst: Boolean = false,
+    ): Result<ResolvedSongStreams> = withContext(Dispatchers.IO) {
+        runCatching {
+            val playable = ensurePlayableSong(song)
+            if (playable.videoId.startsWith("am:")) {
+                throw IllegalStateException("Unresolved Apple Music track ID: ${playable.videoId}")
+            }
+
+            if (!forceAlternateFirst) {
+                val primaryResult = runCatching {
+                    val (_, raw) = extractCandidatesForVideoId(playable.videoId)
+                    orderAndVerifyCandidates(raw)
+                }.getOrDefault(emptyList())
+                if (primaryResult.isNotEmpty()) {
+                    return@runCatching ResolvedSongStreams(
+                        playableSong = playable,
+                        streamVideoId = playable.videoId,
+                        candidates = primaryResult,
+                    )
+                }
+            }
+
+            if (allowAlternateRescue || forceAlternateFirst) {
+                val queryBase = "${playable.title} ${playable.artist}".trim()
+                val candidatesFromSearch = buildList {
+                    addAll(searchSongsNewPipe("$queryBase audio").getOrDefault(emptyList()))
+                    if (size < 4) {
+                        addAll(searchSongsNewPipe(queryBase).getOrDefault(emptyList()))
+                    }
+                }
+                    .distinctBy { it.videoId }
+                    .filter { it.videoId != playable.videoId && !it.videoId.startsWith("am:") }
+                    .sortedBy { cand ->
+                        if (playable.duration > 0L && cand.duration > 0L) {
+                            kotlin.math.abs(cand.duration - playable.duration)
+                        } else {
+                            60L
+                        }
+                    }
+                    .filter { cand ->
+                        if (playable.duration > 0L && cand.duration > 0L) {
+                            kotlin.math.abs(cand.duration - playable.duration) <= 60L
+                        } else {
+                            true
+                        }
+                    }
+                    .take(3)
+
+                for (alt in candidatesFromSearch) {
+                    val verified = runCatching {
+                        val (_, raw) = extractCandidatesForVideoId(alt.videoId)
+                        orderAndVerifyCandidates(raw)
+                    }.getOrDefault(emptyList())
+                    if (verified.isNotEmpty()) {
+                        return@runCatching ResolvedSongStreams(
+                            playableSong = playable,
+                            streamVideoId = alt.videoId,
+                            candidates = verified,
+                        )
+                    }
+                }
+            }
+
+            throw IllegalStateException("Stream unavailable for ${playable.title}")
+        }
+    }
+
     suspend fun getAudioStreamUrl(videoId: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             if (videoId.startsWith("am:")) {
                 throw IllegalStateException("Unresolved Apple Music track ID: $videoId")
             }
-            val videoUrl = "https://www.youtube.com/watch?v=$videoId"
-            val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
-            info.audioStreams
-                .maxByOrNull { it.bitrate }
-                ?.content
-                ?: throw Exception("No audio stream found for $videoId")
+            val (_, raw) = extractCandidatesForVideoId(videoId)
+            val verified = orderAndVerifyCandidates(raw)
+            verified.firstOrNull()?.url
+                ?: throw IllegalStateException("No audio stream found for $videoId")
         }
     }
 
@@ -390,15 +604,15 @@ class MusicRepository @Inject constructor(
                 val coverDeferred = async { fetchNormalizedCoverJpeg(playable) }
 
                 onProgress(0.08f)
-                val videoUrl = "https://www.youtube.com/watch?v=${playable.videoId}"
-                val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
-                val stream = info.audioStreams
-                    .filter { it.format?.mimeType?.contains("mp4", ignoreCase = true) == true }
+                val resolved = resolvePlayableStreams(playable, allowAlternateRescue = true).getOrThrow()
+                val progressiveCandidates = resolved.candidates.filter { !it.isManifest }
+                val candidate = progressiveCandidates
+                    .filter { it.isMp4 }
                     .maxByOrNull { it.bitrate }
-                    ?: info.audioStreams.maxByOrNull { it.bitrate }
+                    ?: progressiveCandidates.maxByOrNull { it.bitrate }
                     ?: throw IllegalStateException("No downloadable audio stream found")
 
-                val isMp4 = stream.format?.mimeType?.contains("mp4", ignoreCase = true) == true
+                val isMp4 = candidate.isMp4
                 val ext = if (isMp4) "m4a" else "webm"
                 val mimeType = if (isMp4) "audio/mp4" else "audio/webm"
                 val safeBase = "${playable.title} - ${playable.artist}"
@@ -408,17 +622,11 @@ class MusicRepository @Inject constructor(
                     .ifBlank { playable.videoId }
                 val fileName = "$safeBase.$ext"
 
-                val clenFromUrl = runCatching {
-                    Uri.parse(stream.content).getQueryParameter("clen")?.toLongOrNull()
-                }.getOrNull()?.takeIf { it > 0L }
-                val expectedBytes = clenFromUrl
-                    ?: stream.itagItem?.contentLength?.takeIf { it > 0L }
-                    ?: -1L
-                val durationSec = playable.duration.takeIf { it > 0L } ?: info.duration.takeIf { it > 0L } ?: 180L
-                val estimatedBytes = (durationSec * (stream.bitrate.takeIf { it > 0 } ?: 128_000).toLong() / 8L)
+                val expectedBytes = candidate.contentLength.takeIf { it > 0L } ?: -1L
+                val durationSec = playable.duration.takeIf { it > 0L } ?: 180L
+                val estimatedBytes = (durationSec * (candidate.bitrate.takeIf { it > 0 } ?: 128_000).toLong() / 8L)
                     .coerceAtLeast(100_000L)
 
-                val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                 val tempFile = File(context.cacheDir, "dl_${playable.videoId}_${System.currentTimeMillis()}.$ext")
                 try {
                     BufferedOutputStream(FileOutputStream(tempFile), 32 * 1024).use { out ->
@@ -434,14 +642,22 @@ class MusicRepository @Inject constructor(
                             }
                         }
 
+                        fun Request.Builder.applyClientHeaders(): Request.Builder = apply {
+                            header("User-Agent", candidate.userAgent)
+                            if (candidate.isWebClient) {
+                                header("Origin", "https://www.youtube.com")
+                                header("Referer", "https://www.youtube.com/")
+                            }
+                        }
+
                         if (expectedBytes > 0L) {
                             val chunkSize = 512L * 1024L
                             var start = 0L
                             while (start < expectedBytes) {
                                 val end = minOf(start + chunkSize - 1L, expectedBytes - 1L)
                                 val req = Request.Builder()
-                                    .url(stream.content)
-                                    .header("User-Agent", ua)
+                                    .url(candidate.url)
+                                    .applyClientHeaders()
                                     .header("Range", "bytes=$start-$end")
                                     .get()
                                     .build()
@@ -470,8 +686,8 @@ class MusicRepository @Inject constructor(
                             }
                         } else {
                             val req = Request.Builder()
-                                .url(stream.content)
-                                .header("User-Agent", ua)
+                                .url(candidate.url)
+                                .applyClientHeaders()
                                 .get()
                                 .build()
                             mediaHttpClient.newCall(req).execute().use { resp ->
@@ -891,5 +1107,33 @@ class MusicRepository @Inject constructor(
             "ওয়েবসিরিজ", "অডিও নাটক", "trailer", "teaser", "jukebox", "জুকবক্স",
             "nonstop", "ননস্টপ", "megamix", "মেগামিক্স", "full album",
         )
+
+        private const val UA_VISIONOS =
+            "com.google.ios.youtubevision/1.02 (RealityDevice14,1; U; CPU visionOS 25_6_0 like Mac OS X)"
+        private const val UA_IOS =
+            "com.google.ios.youtube/21.03.2 (iPhone16,2; U; CPU iOS 18_7_2 like Mac OS X)"
+        private const val UA_ANDROID_VR =
+            "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+        private const val UA_ANDROID =
+            "com.google.android.youtube/21.03.36 (Linux; U; Android 15) gzip"
+        private const val UA_WEB_DESKTOP =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0"
+
+        fun extractQueryParam(url: String, key: String): String? = runCatching {
+            Uri.parse(url).getQueryParameter(key)
+        }.getOrNull()
+
+        /**
+         * Returns `userAgent to isWebClient` matched to the `c=` parameter on a YouTube media URL.
+         */
+        fun resolveClientInfo(streamUrl: String): Pair<String, Boolean> {
+            return when (extractQueryParam(streamUrl, "c")?.uppercase(Locale.US)) {
+                "VISIONOS" -> UA_VISIONOS to false
+                "IOS" -> UA_IOS to false
+                "ANDROID_VR" -> UA_ANDROID_VR to false
+                "ANDROID" -> UA_ANDROID to false
+                else -> UA_WEB_DESKTOP to true
+            }
+        }
     }
 }

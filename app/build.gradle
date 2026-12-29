@@ -145,7 +145,7 @@ dependencies {
     // ==============================================================
 
     // NewPipe Extractor — YouTube search + online streaming
-    implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.26.3'
+    implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.27.1'
 
     // OkHttp — NewPipe Downloader এর জন্য
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'

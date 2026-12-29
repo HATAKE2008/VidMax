@@ -24,6 +24,9 @@ object ErrorMessages {
         if (BOT_BLOCK_PATTERNS.any { lower.contains(it) }) {
             return "YouTube blocked anonymous access on this network.\nTry again in a few minutes or switch networks."
         }
+        if (lower.contains("source error") || lower.contains("response code: 403") || lower.contains("response code: 410") || lower.contains("http 403") || lower.contains("http 410")) {
+            return "Stream unavailable for this source. Tap Retry to switch source."
+        }
         return message
     }
 }

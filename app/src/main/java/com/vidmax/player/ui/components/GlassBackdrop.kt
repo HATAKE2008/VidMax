@@ -765,3 +765,182 @@ fun PrismalLiquidSegmentedBar(
         }
     }
 }
+
+/**
+ * Morphing hero transport button (e.g. Play / Pause pill) that renders as a tinted
+ * Prismal Liquid Glass control when Liquid Glass is active or a crisp elevated
+ * Material 3 button in Normal mode / Android < 12.
+ */
+@Composable
+fun GlassMorphHeroButton(
+    backdrop: GlassBackdropState,
+    onClick: () -> Unit,
+    cornerRadius: Dp,
+    accentColor: Color,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    height: Dp = 68.dp,
+    content: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+
+    if (!backdrop.glassEnabled) {
+        val shape = RoundedCornerShape(cornerRadius)
+        Box(
+            modifier = modifier
+                .height(height)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = shape,
+                    ambientColor = accentColor.copy(alpha = 0.35f),
+                    spotColor = accentColor.copy(alpha = 0.35f),
+                )
+                .clip(shape)
+                .background(accentColor)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics {
+                    if (contentDescription != null) this.contentDescription = contentDescription
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
+        return
+    }
+
+    PrismalGlassButton(
+        onClick = onClick,
+        backdrop = backdrop.prismalLayer,
+        modifier = modifier
+            .height(height)
+            .semantics {
+                if (contentDescription != null) this.contentDescription = contentDescription
+            },
+        height = height,
+        blurRadius = 14.dp,
+        refractionHeight = 12.dp,
+        refractionAmount = 22.dp,
+        chromaticAberration = 0.18f,
+        saturation = 1.45f,
+        pressLift = 3.dp,
+        shape = { PrismalRoundedRectangle(cornerRadius) },
+        surfaceColor = accentColor.copy(alpha = if (isDark) 0.72f else 0.84f),
+        specular = {
+            PrismalSpecular(
+                width = 0.7.dp,
+                alpha = 0.95f,
+            )
+        },
+        depthShadow = {
+            PrismalDepthShadow(
+                radius = 18.dp,
+                offset = DpOffset(0.dp, 4.dp),
+                color = accentColor.copy(alpha = if (isDark) 0.42f else 0.28f),
+            )
+        },
+        contentPadding = PaddingValues(0.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        content()
+    }
+}
+
+/**
+ * Tactile squircle dock button for player function rails that renders as a live
+ * Prismal Liquid Glass tile when Liquid Glass is active or a solid Material 3
+ * squircle button in Normal mode / Android < 12.
+ */
+@Composable
+fun GlassSquircleDockButton(
+    backdrop: GlassBackdropState,
+    onClick: () -> Unit,
+    active: Boolean,
+    activeTint: Color,
+    normalActiveBg: Color,
+    normalInactiveBg: Color,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    height: Dp = 46.dp,
+    cornerRadius: Dp = 15.dp,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+
+    if (!backdrop.glassEnabled) {
+        val shape = RoundedCornerShape(cornerRadius)
+        Box(
+            modifier = modifier
+                .height(height)
+                .clip(shape)
+                .background(if (active) normalActiveBg else normalInactiveBg)
+                .border(
+                    width = 0.8.dp,
+                    color = if (active) {
+                        activeTint.copy(alpha = 0.38f)
+                    } else {
+                        colors.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.45f)
+                    },
+                    shape = shape,
+                )
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .semantics {
+                    if (contentDescription != null) this.contentDescription = contentDescription
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
+        return
+    }
+
+    PrismalGlassButton(
+        onClick = { if (enabled) onClick() },
+        backdrop = backdrop.prismalLayer,
+        modifier = modifier
+            .height(height)
+            .semantics {
+                if (contentDescription != null) this.contentDescription = contentDescription
+            },
+        height = height,
+        blurRadius = 12.dp,
+        refractionHeight = 9.dp,
+        refractionAmount = 18.dp,
+        chromaticAberration = 0.18f,
+        saturation = 1.45f,
+        pressLift = if (enabled) 2.5.dp else 0.dp,
+        shape = { PrismalRoundedRectangle(cornerRadius) },
+        surfaceColor = if (active) {
+            activeTint.copy(alpha = if (isDark) 0.34f else 0.28f)
+        } else {
+            if (isDark) Color(0xFF161820).copy(alpha = 0.44f)
+            else colors.surfaceContainer.copy(alpha = 0.50f)
+        },
+        specular = {
+            PrismalSpecular(
+                width = if (active) 0.7.dp else 0.58.dp,
+                alpha = if (active) 0.96f else if (isDark) 0.82f else 0.92f,
+            )
+        },
+        depthShadow = {
+            PrismalDepthShadow(
+                radius = 14.dp,
+                offset = DpOffset(0.dp, 3.dp),
+                color = if (active) {
+                    activeTint.copy(alpha = 0.26f)
+                } else {
+                    Color.Black.copy(alpha = if (isDark) 0.22f else 0.09f)
+                },
+            )
+        },
+        contentPadding = PaddingValues(0.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        content()
+    }
+}
+

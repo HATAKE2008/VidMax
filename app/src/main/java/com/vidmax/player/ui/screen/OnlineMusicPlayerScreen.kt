@@ -114,6 +114,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -126,6 +127,9 @@ import com.vidmax.player.ui.components.ArtworkVisualTheme
 import com.vidmax.player.ui.components.GlassBackdropState
 import com.vidmax.player.ui.components.GlassCircleButton
 import com.vidmax.player.ui.components.GlassEdgeStrokes
+import com.vidmax.player.ui.components.GlassMorphHeroButton
+import com.vidmax.player.ui.components.GlassPillChip
+import com.vidmax.player.ui.components.GlassSquircleDockButton
 import com.vidmax.player.ui.components.PrismalLiquidSegmentedBar
 import com.vidmax.player.ui.components.glassBackdropSource
 import com.vidmax.player.ui.components.glassSurfaceBackdrop
@@ -370,6 +374,7 @@ fun OnlineMusicPlayerScreen(
             theme = resolvedTheme,
             palette = palette,
             isPlaying = state.isPlaying,
+            glassEnabled = backdrop.glassEnabled,
             modifier = Modifier
                 .fillMaxSize()
                 .glassBackdropSource(backdrop),
@@ -424,6 +429,7 @@ fun OnlineMusicPlayerScreen(
                             onDownload = handleDownload,
                             onStartRadio = handleStartRadio,
                             onShare = handleShare,
+                            onRetryStream = { playerViewModel.retryCurrentSong() },
                             onJumpToLyrics = { activeTab = OnlineStageTab.LYRICS },
                         )
                     }
@@ -500,6 +506,7 @@ private fun AuraBackdropCanvas(
     theme: ArtworkVisualTheme,
     palette: OnlineAuraPalette,
     isPlaying: Boolean,
+    glassEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val infinite = rememberInfiniteTransition(label = "auraOrbs")
@@ -544,6 +551,10 @@ private fun AuraBackdropCanvas(
                 x = w * (0.82f - 0.20f * orbShift),
                 y = h * (0.62f + 0.10f * orbShift),
             )
+            val lowerGlowCenter = Offset(
+                x = w * 0.50f,
+                y = h * 0.88f,
+            )
 
             drawCircle(
                 brush = Brush.radialGradient(
@@ -570,9 +581,24 @@ private fun AuraBackdropCanvas(
                 radius = w * 0.78f,
                 center = secondaryCenter,
             )
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.auroraPrimary.copy(alpha = if (palette.isDark) 0.34f else 0.24f),
+                        palette.auroraPrimary.copy(alpha = 0f),
+                    ),
+                    center = lowerGlowCenter,
+                    radius = w * 0.82f,
+                ),
+                radius = w * 0.82f,
+                center = lowerGlowCenter,
+            )
         }
 
-        // Theme-matched vertical readability veil (seam-free top to bottom)
+        // Theme-matched vertical readability veil (lighter at bottom in Glass mode so controls refract artwork color)
+        val veil78 = if (glassEnabled) 0.72f else if (palette.isDark) 0.82f else 0.88f
+        val veil100 = if (glassEnabled) 0.82f else if (palette.isDark) 0.94f else 0.96f
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -580,8 +606,8 @@ private fun AuraBackdropCanvas(
                     Brush.verticalGradient(
                         0.0f to palette.screenBg.copy(alpha = if (palette.isDark) 0.26f else 0.22f),
                         0.45f to palette.screenBg.copy(alpha = if (palette.isDark) 0.46f else 0.52f),
-                        0.78f to palette.screenBg.copy(alpha = if (palette.isDark) 0.82f else 0.88f),
-                        1.0f to palette.screenBg.copy(alpha = if (palette.isDark) 0.94f else 0.96f),
+                        0.78f to palette.screenBg.copy(alpha = veil78),
+                        1.0f to palette.screenBg.copy(alpha = veil100),
                     ),
                 ),
         )
@@ -700,6 +726,7 @@ private fun AuraPlayerStageContent(
     onDownload: () -> Unit,
     onStartRadio: () -> Unit,
     onShare: () -> Unit,
+    onRetryStream: () -> Unit,
     onJumpToLyrics: () -> Unit,
 ) {
     val sourceText = when {
@@ -722,6 +749,12 @@ private fun AuraPlayerStageContent(
         }
     }
 
+    val playCorner by animateDpAsState(
+        targetValue = if (state.isPlaying) 22.dp else 34.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "ompHeroPlayCorner",
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -742,6 +775,7 @@ private fun AuraPlayerStageContent(
                 state = state,
                 sourceText = sourceText,
                 palette = palette,
+                backdrop = backdrop,
                 artSize = artSize,
                 showHeartBurst = showHeartBurst,
                 onSwipeNext = onNext,
@@ -784,16 +818,22 @@ private fun AuraPlayerStageContent(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            // Tappable 1-Line Live Synced Lyric Peek
+            // Tappable 1-Line Live Synced Lyric Peek (Glass / Normal parity)
             if (!activeLyricLine.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(palette.activeContainer.copy(alpha = if (palette.isDark) 0.50f else 0.72f))
-                        .border(0.6.dp, palette.primaryAccent.copy(alpha = 0.28f), CircleShape)
+                        .glassSurfaceBackdrop(
+                            backdrop = backdrop,
+                            isDark = palette.isDark,
+                            fallbackColor = palette.activeContainer.copy(alpha = if (palette.isDark) 0.72f else 0.92f),
+                            cornerRadius = Dp.Unspecified,
+                            blurRadius = 12.dp,
+                            stroke = if (palette.isDark) GlassEdgeStrokes.ControlDark else GlassEdgeStrokes.ControlLight,
+                            glossAlpha = 0.88f,
+                        )
                         .clickable(onClick = onJumpToLyrics)
-                        .padding(horizontal = 13.dp, vertical = 5.dp),
+                        .padding(horizontal = 13.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -807,7 +847,7 @@ private fun AuraPlayerStageContent(
                         text = activeLyricLine,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = palette.textPrimary.copy(alpha = 0.90f),
+                        color = palette.textPrimary.copy(alpha = 0.92f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -815,7 +855,63 @@ private fun AuraPlayerStageContent(
             }
         }
 
-        // Expandable Download Progress Strip when saving current track
+        // Stream Error Banner with Retry pill (Glass / Normal parity)
+        AnimatedVisibility(
+            visible = !state.error.isNullOrBlank(),
+            enter = expandVertically(tween(220)) + fadeIn(tween(200)),
+            exit = shrinkVertically(tween(180)) + fadeOut(tween(160)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+                    .glassSurfaceBackdrop(
+                        backdrop = backdrop,
+                        isDark = palette.isDark,
+                        fallbackColor = palette.chipFallback,
+                        cornerRadius = 14.dp,
+                        blurRadius = 12.dp,
+                        stroke = if (palette.isDark) GlassEdgeStrokes.ControlDark else GlassEdgeStrokes.ControlLight,
+                        glossAlpha = 0.90f,
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_tabler_info_circle),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = state.error.orEmpty(),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                GlassPillChip(
+                    backdrop = backdrop,
+                    onClick = onRetryStream,
+                    selected = true,
+                    height = 30.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.oms_action_retry),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (palette.isDark) Color(0xFF101218) else MaterialTheme.colorScheme.surface,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Expandable Download Progress Strip when saving current track (Glass / Normal parity)
         val showDownloadStrip = state.downloadStatus == OnlineDownloadStatus.DOWNLOADING &&
             state.downloadingSong?.videoId == song.videoId
         AnimatedVisibility(
@@ -833,9 +929,15 @@ private fun AuraPlayerStageContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 10.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(palette.chipFallback.copy(alpha = 0.84f))
-                    .border(0.6.dp, palette.borderSubtle, RoundedCornerShape(14.dp))
+                    .glassSurfaceBackdrop(
+                        backdrop = backdrop,
+                        isDark = palette.isDark,
+                        fallbackColor = palette.chipFallback,
+                        cornerRadius = 14.dp,
+                        blurRadius = 12.dp,
+                        stroke = if (palette.isDark) GlassEdgeStrokes.ControlDark else GlassEdgeStrokes.ControlLight,
+                        glossAlpha = 0.90f,
+                    )
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -887,27 +989,77 @@ private fun AuraPlayerStageContent(
             onSeekTo = onSeekTo,
         )
 
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Individual Hero Transport Row ("ager moto"): Circle Prev + Wide Morphing Play/Pause + Circle Next
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            GlassCircleButton(
+                backdrop = backdrop,
+                onClick = onPrevious,
+                contentDescription = "Previous",
+                size = 62.dp,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_tabler_player_skip_back),
+                    contentDescription = null,
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+
+            GlassMorphHeroButton(
+                backdrop = backdrop,
+                onClick = onTogglePlayPause,
+                cornerRadius = playCorner,
+                accentColor = palette.primaryAccent,
+                contentDescription = "Play/Pause",
+                modifier = Modifier.weight(1f),
+                height = 68.dp,
+            ) {
+                if (state.isLoadingStream) {
+                    LoadingIndicator(
+                        color = palette.onPrimaryAccent,
+                        modifier = Modifier.size(28.dp),
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+                        contentDescription = null,
+                        tint = palette.onPrimaryAccent,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
+
+            GlassCircleButton(
+                backdrop = backdrop,
+                onClick = onNext,
+                contentDescription = "Next",
+                size = 62.dp,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_tabler_player_skip_forward),
+                    contentDescription = null,
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Floating Prismal Liquid Glass Transport Deck
-        FloatingGlassTransportDeck(
+        // Tactile 6-Function Squircle Dock (Shuffle · Repeat · Like · Save · Radio · Share)
+        AuraFunctionSquircleDock(
+            song = song,
             state = state,
             palette = palette,
             backdrop = backdrop,
             onToggleShuffle = onToggleShuffle,
-            onPrevious = onPrevious,
-            onTogglePlayPause = onTogglePlayPause,
-            onNext = onNext,
             onCycleRepeat = onCycleRepeat,
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Airy 4-Action Utility Rail (Like · Save · Radio · Share)
-        AuraUtilityActionRail(
-            song = song,
-            state = state,
-            palette = palette,
             onToggleFavorite = onToggleFavorite,
             onDownload = onDownload,
             onStartRadio = onStartRadio,
@@ -924,7 +1076,8 @@ private fun InteractiveStageArtwork(
     state: OnlinePlayerUiState,
     sourceText: String,
     palette: OnlineAuraPalette,
-    artSize: androidx.compose.ui.unit.Dp,
+    backdrop: GlassBackdropState,
+    artSize: Dp,
     showHeartBurst: Boolean,
     onSwipeNext: () -> Unit,
     onSwipePrevious: () -> Unit,
@@ -1059,14 +1212,21 @@ private fun InteractiveStageArtwork(
                     ),
             )
 
-            // Floating Top-Left Live Source Pill inside Artwork Frame
+            // Floating Top-Left Live Source Pill inside Artwork Frame (Liquid Glass / Normal parity)
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(12.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.52f))
-                    .border(0.6.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .glassSurfaceBackdrop(
+                        backdrop = backdrop,
+                        isDark = palette.isDark,
+                        fallbackColor = if (palette.isDark) Color(0xFF161820).copy(alpha = 0.78f)
+                        else palette.deckFallback.copy(alpha = 0.90f),
+                        cornerRadius = Dp.Unspecified,
+                        blurRadius = 12.dp,
+                        stroke = if (palette.isDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight,
+                        glossAlpha = 0.90f,
+                    )
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1080,7 +1240,7 @@ private fun InteractiveStageArtwork(
                     text = if (badgeSuffix.isEmpty()) sourceText else "$sourceText · $badgeSuffix",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = 0.94f),
+                    color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1281,168 +1441,17 @@ private fun AcousticWaveformScrubber(
 }
 
 // -----------------------------------------------------------------------------
-// Floating Prismal Liquid Glass Transport Deck
+// Tactile 6-Function Squircle Dock (Shuffle · Repeat · Like · Save · Radio · Share)
 // -----------------------------------------------------------------------------
 
 @Composable
-private fun FloatingGlassTransportDeck(
+private fun AuraFunctionSquircleDock(
+    song: SongItem,
     state: OnlinePlayerUiState,
     palette: OnlineAuraPalette,
     backdrop: GlassBackdropState,
     onToggleShuffle: () -> Unit,
-    onPrevious: () -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onNext: () -> Unit,
     onCycleRepeat: () -> Unit,
-) {
-    val playScale by animateFloatAsState(
-        targetValue = if (state.isPlaying) 1.0f else 0.96f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
-        label = "deckPlayScale",
-    )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .glassSurfaceBackdrop(
-                backdrop = backdrop,
-                isDark = palette.isDark,
-                fallbackColor = palette.deckFallback,
-                cornerRadius = 30.dp,
-                blurRadius = 18.dp,
-                stroke = if (palette.isDark) GlassEdgeStrokes.CapsuleDark else GlassEdgeStrokes.CapsuleLight,
-                glossAlpha = 0.95f,
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        // Shuffle
-        DeckToggleIconButton(
-            iconRes = R.drawable.ic_tabler_arrows_shuffle,
-            contentDescription = "Shuffle",
-            active = state.isShuffleEnabled,
-            palette = palette,
-            onClick = onToggleShuffle,
-        )
-
-        // Previous
-        IconButton(
-            onClick = onPrevious,
-            modifier = Modifier.size(48.dp),
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_tabler_player_skip_back),
-                contentDescription = "Previous",
-                tint = palette.textPrimary,
-                modifier = Modifier.size(25.dp),
-            )
-        }
-
-        // Sculpted Glowing Circular Play/Pause Button
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .scale(playScale)
-                .shadow(
-                    elevation = 16.dp,
-                    shape = CircleShape,
-                    ambientColor = palette.primaryAccent.copy(alpha = 0.65f),
-                    spotColor = palette.primaryAccent.copy(alpha = 0.55f),
-                )
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(palette.primaryAccent, palette.primaryAccentDeep),
-                    ),
-                )
-                .clickable(onClick = onTogglePlayPause),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (state.isLoadingStream) {
-                LoadingIndicator(
-                    color = palette.onPrimaryAccent,
-                    modifier = Modifier.size(26.dp),
-                )
-            } else {
-                Icon(
-                    painter = painterResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
-                    contentDescription = "Play/Pause",
-                    tint = palette.onPrimaryAccent,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-        }
-
-        // Next
-        IconButton(
-            onClick = onNext,
-            modifier = Modifier.size(48.dp),
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_tabler_player_skip_forward),
-                contentDescription = "Next",
-                tint = palette.textPrimary,
-                modifier = Modifier.size(25.dp),
-            )
-        }
-
-        // Repeat
-        DeckToggleIconButton(
-            iconRes = if (state.repeatMode == OnlineRepeatMode.ONE) {
-                R.drawable.ic_tabler_repeat_once
-            } else {
-                R.drawable.ic_tabler_repeat
-            },
-            contentDescription = "Repeat",
-            active = state.repeatMode != OnlineRepeatMode.OFF,
-            palette = palette,
-            onClick = onCycleRepeat,
-        )
-    }
-}
-
-@Composable
-private fun DeckToggleIconButton(
-    iconRes: Int,
-    contentDescription: String,
-    active: Boolean,
-    palette: OnlineAuraPalette,
-    onClick: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = contentDescription,
-            tint = if (active) palette.primaryAccent else palette.textSecondary,
-            modifier = Modifier.size(21.dp),
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        Box(
-            modifier = Modifier
-                .size(4.dp)
-                .clip(CircleShape)
-                .background(if (active) palette.primaryAccent else Color.Transparent),
-        )
-    }
-}
-
-// -----------------------------------------------------------------------------
-// Airy 4-Action Utility Rail (Like · Save · Radio · Share)
-// -----------------------------------------------------------------------------
-
-@Composable
-private fun AuraUtilityActionRail(
-    song: SongItem,
-    state: OnlinePlayerUiState,
-    palette: OnlineAuraPalette,
     onToggleFavorite: () -> Unit,
     onDownload: () -> Unit,
     onStartRadio: () -> Unit,
@@ -1453,20 +1462,68 @@ private fun AuraUtilityActionRail(
     val isCurrentSaved = song.videoId in state.downloadedVideoIds ||
         (state.downloadStatus == OnlineDownloadStatus.SAVED && state.downloadingSong == null)
     val dlPct = (state.downloadProgress * 100f).toInt().coerceIn(0, 100)
+    val inactiveTint = palette.textPrimary.copy(alpha = 0.86f)
+    val normalInactiveBg = palette.chipFallback
+    val normalActiveBg = palette.activeContainer
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        UtilityRailItem(
-            label = if (state.isFavorite) {
-                stringResource(R.string.omp_action_liked)
-            } else {
-                stringResource(R.string.omp_action_like)
-            },
-            labelColor = if (state.isFavorite) palette.heartTint else palette.textSecondary,
+        // 1. Shuffle
+        GlassSquircleDockButton(
+            backdrop = backdrop,
+            onClick = onToggleShuffle,
+            active = state.isShuffleEnabled,
+            activeTint = palette.primaryAccent,
+            normalActiveBg = normalActiveBg,
+            normalInactiveBg = normalInactiveBg,
+            contentDescription = "Shuffle",
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_tabler_arrows_shuffle),
+                contentDescription = null,
+                tint = if (state.isShuffleEnabled) palette.primaryAccent else inactiveTint,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+
+        // 2. Repeat
+        val repeatActive = state.repeatMode != OnlineRepeatMode.OFF
+        GlassSquircleDockButton(
+            backdrop = backdrop,
+            onClick = onCycleRepeat,
+            active = repeatActive,
+            activeTint = palette.primaryAccent,
+            normalActiveBg = normalActiveBg,
+            normalInactiveBg = normalInactiveBg,
+            contentDescription = "Repeat",
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(
+                painter = painterResource(
+                    if (state.repeatMode == OnlineRepeatMode.ONE) R.drawable.ic_tabler_repeat_once
+                    else R.drawable.ic_tabler_repeat,
+                ),
+                contentDescription = null,
+                tint = if (repeatActive) palette.primaryAccent else inactiveTint,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+
+        // 3. Like / Favorite
+        GlassSquircleDockButton(
+            backdrop = backdrop,
             onClick = onToggleFavorite,
+            active = state.isFavorite,
+            activeTint = palette.heartTint,
+            normalActiveBg = palette.heartTint.copy(alpha = if (palette.isDark) 0.22f else 0.14f),
+            normalInactiveBg = normalInactiveBg,
+            contentDescription = "Favorite",
             modifier = Modifier.weight(1f),
         ) {
             Icon(
@@ -1474,110 +1531,106 @@ private fun AuraUtilityActionRail(
                     if (state.isFavorite) R.drawable.ic_tabler_heart_filled
                     else R.drawable.ic_tabler_heart,
                 ),
-                contentDescription = "Favorite",
-                tint = if (state.isFavorite) palette.heartTint else palette.textPrimary.copy(alpha = 0.86f),
-                modifier = Modifier.size(21.dp),
+                contentDescription = null,
+                tint = if (state.isFavorite) palette.heartTint else inactiveTint,
+                modifier = Modifier.size(19.dp),
             )
         }
 
-        UtilityRailItem(
-            label = when {
-                isCurrentDownloading -> "${dlPct.coerceIn(1, 99)}%"
-                isCurrentSaved -> stringResource(R.string.oms_action_downloaded)
-                else -> stringResource(R.string.omp_action_save)
-            },
-            labelColor = if (isCurrentSaved || isCurrentDownloading) palette.primaryAccent else palette.textSecondary,
-            enabled = state.downloadStatus != OnlineDownloadStatus.DOWNLOADING,
+        // 4. Download / Save with live progress ring
+        val saveActive = isCurrentDownloading || isCurrentSaved
+        GlassSquircleDockButton(
+            backdrop = backdrop,
             onClick = onDownload,
+            active = saveActive,
+            activeTint = palette.primaryAccent,
+            normalActiveBg = normalActiveBg,
+            normalInactiveBg = normalInactiveBg,
+            contentDescription = if (isCurrentSaved) {
+                stringResource(R.string.oms_action_downloaded)
+            } else {
+                stringResource(R.string.omp_action_save)
+            },
+            enabled = state.downloadStatus != OnlineDownloadStatus.DOWNLOADING,
             modifier = Modifier.weight(1f),
         ) {
             when {
                 isCurrentDownloading -> {
-                    CircularProgressIndicator(
-                        progress = { state.downloadProgress.coerceIn(0.05f, 1f) },
-                        modifier = Modifier.size(21.dp),
-                        color = palette.primaryAccent,
-                        trackColor = palette.primaryAccent.copy(alpha = 0.22f),
-                        strokeWidth = 2.4.dp,
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            progress = { state.downloadProgress.coerceIn(0.05f, 1f) },
+                            modifier = Modifier.size(26.dp),
+                            color = palette.primaryAccent,
+                            trackColor = palette.primaryAccent.copy(alpha = 0.22f),
+                            strokeWidth = 2.4.dp,
+                        )
+                        Text(
+                            text = "${dlPct.coerceIn(1, 99)}%",
+                            fontSize = 7.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.primaryAccent,
+                            maxLines = 1,
+                        )
+                    }
                 }
 
                 isCurrentSaved -> {
                     Icon(
                         painter = painterResource(R.drawable.ic_tabler_check),
-                        contentDescription = "Saved",
+                        contentDescription = null,
                         tint = palette.primaryAccent,
-                        modifier = Modifier.size(21.dp),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
 
                 else -> {
                     Icon(
                         painter = painterResource(R.drawable.ic_tabler_download),
-                        contentDescription = "Download",
-                        tint = palette.textPrimary.copy(alpha = 0.86f),
-                        modifier = Modifier.size(21.dp),
+                        contentDescription = null,
+                        tint = inactiveTint,
+                        modifier = Modifier.size(19.dp),
                     )
                 }
             }
         }
 
-        UtilityRailItem(
-            label = stringResource(R.string.omp_action_radio),
-            labelColor = palette.textSecondary,
+        // 5. Start Song Radio
+        GlassSquircleDockButton(
+            backdrop = backdrop,
             onClick = onStartRadio,
+            active = false,
+            activeTint = palette.primaryAccent,
+            normalActiveBg = normalActiveBg,
+            normalInactiveBg = normalInactiveBg,
+            contentDescription = stringResource(R.string.omp_action_radio),
             modifier = Modifier.weight(1f),
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_tabler_broadcast),
-                contentDescription = "Radio",
-                tint = palette.textPrimary.copy(alpha = 0.86f),
-                modifier = Modifier.size(21.dp),
+                contentDescription = null,
+                tint = inactiveTint,
+                modifier = Modifier.size(19.dp),
             )
         }
 
-        UtilityRailItem(
-            label = stringResource(R.string.omp_action_share),
-            labelColor = palette.textSecondary,
+        // 6. Share
+        GlassSquircleDockButton(
+            backdrop = backdrop,
             onClick = onShare,
+            active = false,
+            activeTint = palette.primaryAccent,
+            normalActiveBg = normalActiveBg,
+            normalInactiveBg = normalInactiveBg,
+            contentDescription = stringResource(R.string.omp_action_share),
             modifier = Modifier.weight(1f),
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_tabler_share),
-                contentDescription = "Share",
-                tint = palette.textPrimary.copy(alpha = 0.86f),
-                modifier = Modifier.size(21.dp),
+                contentDescription = null,
+                tint = inactiveTint,
+                modifier = Modifier.size(19.dp),
             )
         }
-    }
-}
-
-@Composable
-private fun UtilityRailItem(
-    label: String,
-    labelColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: @Composable () -> Unit,
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        icon()
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            color = labelColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -1622,6 +1675,7 @@ private fun EditorialLyricsStageContent(
             song = song,
             isPlaying = state.isPlaying,
             palette = palette,
+            backdrop = backdrop,
         )
 
         Box(
@@ -1791,6 +1845,7 @@ private fun InlineUpNextStageContent(
             song = song,
             isPlaying = state.isPlaying,
             palette = palette,
+            backdrop = backdrop,
         )
 
         Row(
@@ -1827,30 +1882,26 @@ private fun InlineUpNextStageContent(
                 }
             }
 
-            Surface(
-                shape = CircleShape,
-                color = palette.activeContainer,
-                border = BorderStroke(0.6.dp, palette.primaryAccent.copy(alpha = 0.25f)),
-                modifier = Modifier.clickable(onClick = onStartRadio),
+            GlassPillChip(
+                backdrop = backdrop,
+                onClick = onStartRadio,
+                height = 32.dp,
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_tabler_broadcast),
-                        contentDescription = null,
-                        tint = palette.onActiveContainer,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.omp_start_fresh_radio),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.onActiveContainer,
-                    )
-                }
+                Icon(
+                    painter = painterResource(R.drawable.ic_tabler_broadcast),
+                    contentDescription = null,
+                    tint = palette.onActiveContainer,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = stringResource(R.string.omp_start_fresh_radio),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.onActiveContainer,
+                    maxLines = 1,
+                )
             }
         }
 
@@ -1875,20 +1926,39 @@ private fun InlineUpNextStageContent(
                 ) {
                     itemsIndexed(state.queue, key = { idx, item -> "aura_q_${idx}_${item.videoId}" }) { idx, item ->
                         val isCurrent = idx == state.queueIndex
-                        Row(
-                            modifier = Modifier
+                        val rowModifier = if (isCurrent) {
+                            Modifier
+                                .fillMaxWidth()
+                                .glassSurfaceBackdrop(
+                                    backdrop = backdrop,
+                                    isDark = palette.isDark,
+                                    fallbackColor = palette.activeContainer.copy(alpha = if (palette.isDark) 0.72f else 0.88f),
+                                    cornerRadius = 16.dp,
+                                    blurRadius = 12.dp,
+                                    stroke = if (palette.isDark) GlassEdgeStrokes.ControlDark else GlassEdgeStrokes.ControlLight,
+                                    glossAlpha = 0.85f,
+                                )
+                        } else {
+                            Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(
-                                    if (isCurrent) palette.activeContainer.copy(alpha = if (palette.isDark) 0.64f else 0.78f)
-                                    else palette.chipFallback.copy(alpha = if (palette.isDark) 0.36f else 0.45f),
+                                    palette.chipFallback.copy(
+                                        alpha = if (backdrop.glassEnabled) {
+                                            if (palette.isDark) 0.28f else 0.36f
+                                        } else {
+                                            if (palette.isDark) 0.48f else 0.62f
+                                        },
+                                    ),
                                 )
                                 .border(
-                                    width = if (isCurrent) 0.8.dp else 0.5.dp,
-                                    color = if (isCurrent) palette.primaryAccent.copy(alpha = 0.45f)
-                                    else palette.borderSubtle.copy(alpha = 0.45f),
+                                    width = 0.5.dp,
+                                    color = palette.borderSubtle.copy(alpha = 0.45f),
                                     shape = RoundedCornerShape(16.dp),
                                 )
+                        }
+                        Row(
+                            modifier = rowModifier
                                 .clickable { onSelectIndex(idx) }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1965,14 +2035,21 @@ private fun CompactTrackHeaderRibbon(
     song: SongItem,
     isPlaying: Boolean,
     palette: OnlineAuraPalette,
+    backdrop: GlassBackdropState,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(palette.chipFallback.copy(alpha = if (palette.isDark) 0.54f else 0.68f))
-            .border(0.6.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
+            .glassSurfaceBackdrop(
+                backdrop = backdrop,
+                isDark = palette.isDark,
+                fallbackColor = palette.chipFallback.copy(alpha = if (palette.isDark) 0.72f else 0.88f),
+                cornerRadius = 16.dp,
+                blurRadius = 12.dp,
+                stroke = if (palette.isDark) GlassEdgeStrokes.ControlDark else GlassEdgeStrokes.ControlLight,
+                glossAlpha = 0.88f,
+            )
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2022,6 +2099,11 @@ private fun CompactPinnedTransportBar(
 ) {
     val safeDuration = state.duration.coerceAtLeast(1L)
     val frac = (state.position.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val miniPlayCorner by animateDpAsState(
+        targetValue = if (state.isPlaying) 15.dp else 23.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "miniPlayCorner",
+    )
 
     Column(
         modifier = Modifier
@@ -2088,51 +2170,82 @@ private fun CompactPinnedTransportBar(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         ) {
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(40.dp)) {
+            GlassSquircleDockButton(
+                backdrop = backdrop,
+                onClick = onToggleFavorite,
+                active = state.isFavorite,
+                activeTint = palette.heartTint,
+                normalActiveBg = palette.heartTint.copy(alpha = if (palette.isDark) 0.22f else 0.14f),
+                normalInactiveBg = palette.chipFallback,
+                contentDescription = "Favorite",
+                modifier = Modifier.size(42.dp),
+                height = 42.dp,
+                cornerRadius = 14.dp,
+            ) {
                 Icon(
                     painter = painterResource(
                         if (state.isFavorite) R.drawable.ic_tabler_heart_filled
                         else R.drawable.ic_tabler_heart,
                     ),
-                    contentDescription = "Favorite",
-                    tint = if (state.isFavorite) palette.heartTint else palette.textSecondary,
+                    contentDescription = null,
+                    tint = if (state.isFavorite) palette.heartTint else palette.textPrimary.copy(alpha = 0.86f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            GlassCircleButton(
+                backdrop = backdrop,
+                onClick = onPrevious,
+                contentDescription = "Previous",
+                size = 42.dp,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_tabler_player_skip_back),
+                    contentDescription = null,
+                    tint = palette.textPrimary,
                     modifier = Modifier.size(20.dp),
                 )
             }
-            IconButton(onClick = onPrevious, modifier = Modifier.size(42.dp)) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_tabler_player_skip_back),
-                    contentDescription = "Previous",
-                    tint = palette.textPrimary,
-                    modifier = Modifier.size(22.dp),
-                )
+
+            GlassMorphHeroButton(
+                backdrop = backdrop,
+                onClick = onTogglePlayPause,
+                cornerRadius = miniPlayCorner,
+                accentColor = palette.primaryAccent,
+                contentDescription = "Play/Pause",
+                modifier = Modifier.width(96.dp),
+                height = 46.dp,
+            ) {
+                if (state.isLoadingStream) {
+                    LoadingIndicator(
+                        color = palette.onPrimaryAccent,
+                        modifier = Modifier.size(22.dp),
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+                        contentDescription = null,
+                        tint = palette.onPrimaryAccent,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(palette.primaryAccent)
-                    .clickable(onClick = onTogglePlayPause),
-                contentAlignment = Alignment.Center,
+
+            GlassCircleButton(
+                backdrop = backdrop,
+                onClick = onNext,
+                contentDescription = "Next",
+                size = 42.dp,
             ) {
                 Icon(
-                    painter = painterResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
-                    contentDescription = "Play/Pause",
-                    tint = palette.onPrimaryAccent,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            IconButton(onClick = onNext, modifier = Modifier.size(42.dp)) {
-                Icon(
                     painter = painterResource(R.drawable.ic_tabler_player_skip_forward),
-                    contentDescription = "Next",
+                    contentDescription = null,
                     tint = palette.textPrimary,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
-            Spacer(modifier = Modifier.width(40.dp))
         }
     }
 }
