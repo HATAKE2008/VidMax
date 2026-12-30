@@ -26,8 +26,6 @@
     <string name="sett_resume_sub">जहाँ छोड़ा था वहीं से आगे चलाएं</string>
     <string name="sett_autorotate_title">स्वतः घुमाव</string>
     <string name="sett_autorotate_sub">वीडियो के अभिविन्यास के अनुसार स्क्रीन घुमाएं</string>
-    <string name="sett_intro_title">स्टार्टअप इंट्रो दिखाएं</string>
-    <string name="sett_intro_sub">ऐप खुलने पर लोगो स्प्लैश दिखाएं</string>
     <string name="sett_minimalist_title">मिनिमलिस्ट प्लेयर</string>
     <string name="sett_minimalist_sub">कम नियंत्रणों वाला साफ़ प्लेयर इंटरफ़ेस उपयोग करें</string>
     <string name="sett_header_overlay">प्लेयर ओवरले बटन</string>
@@ -202,5 +200,7 @@
     <string name="misc_crash_copied">लॉग कॉपी हुआ! देव को भेजें 🚀</string>
     <string name="misc_crash_unknown">अज्ञात त्रुटि</string>
     <string name="comp_miniplayer_fallback_title">VidMax म्यूज़िक</string>
+    <string name="sett_summary_boost_on">बूस्ट चालू</string>
+    <string name="sett_summary_skip_silence_on">मौन स्किप चालू</string>
 
 </resources>

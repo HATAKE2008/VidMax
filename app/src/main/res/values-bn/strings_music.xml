@@ -245,4 +245,33 @@
     <string name="net_connect">সংযোগ করুন</string>
     <string name="net_empty_files">কোনো ফাইল পাওয়া যায়নি</string>
 
+    <!-- Offline Music Player M3 Expressive features -->
+    <string name="mps_lyrics_imported">লিরিক্স সফলভাবে ইমপোর্ট হয়েছে</string>
+    <string name="mps_lyrics_import_failed">লিরিক্স ফাইল পড়া যায়নি</string>
+    <string name="mps_lyrics_import">.lrc ইমপোর্ট</string>
+    <string name="mps_lyrics_empty_title">কোনো অফলাইন লিরিক্স পাওয়া যায়নি</string>
+    <string name="mps_lyrics_empty_desc">গানের পাশে একই নামের .lrc বা .txt ফাইল রাখুন অথবা ডিভাইস থেকে সরাসরি ইমপোর্ট করুন।</string>
+    <string name="mps_eq_title">সাউন্ড ও ইকুয়ালাইজার</string>
+    <string name="mps_eq_presets">প্রিসেট</string>
+    <string name="mps_eq_unavailable">এই ডিভাইসে হার্ডওয়্যার ইকুয়ালাইজার পাওয়া যায়নি।</string>
+    <string name="mps_eq_open_system">সিস্টেম ইকুয়ালাইজার খুলুন</string>
+    <string name="mps_eq_system_unavailable">কোনো সিস্টেম ইকুয়ালাইজার অ্যাপ পাওয়া যায়নি</string>
+    <string name="mps_bass_boost">বেস বুস্ট</string>
+    <string name="mps_options_title">প্লেয়ার অপশন</string>
+    <string name="mps_add_to_playlist">প্লেলিস্টে যোগ করুন</string>
+    <string name="mps_visual_style_title">প্লেয়ার ভিজ্যুয়াল স্টাইল</string>
+    <string name="mps_prop_quality">কোয়ালিটি: %1$s</string>
+    <string name="mps_timer_end_short">শেষ</string>
+    <string name="mps_chip_timer">টাইমার</string>
+    <string name="mps_chip_eq">সাউন্ড ও EQ</string>
+    <string name="mps_chip_speed">গতি</string>
+    <string name="mps_ab_loop">A–B লুপ</string>
+    <string name="mps_ab_set_b">B সেট করুন</string>
+    <string name="mps_ab_active">A–B চালু</string>
+    <string name="mps_ab_clear">A–B লুপ মুছুন</string>
+    <string name="mps_speed_pitch_title">গতি ও পিচ</string>
+    <string name="mps_pitch_title">পিচ</string>
+    <string name="mps_action_reset">রিসেট</string>
+    <string name="mps_queue_shuffle_upcoming">পরবর্তী শাফেল</string>
+
 </resources>

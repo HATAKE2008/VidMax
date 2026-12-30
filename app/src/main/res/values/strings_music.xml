@@ -245,4 +245,33 @@
     <string name="net_connect">Connect</string>
     <string name="net_empty_files">No files found</string>
 
+    <!-- Offline Music Player M3 Expressive features -->
+    <string name="mps_lyrics_imported">Lyrics imported successfully</string>
+    <string name="mps_lyrics_import_failed">Could not read lyrics file</string>
+    <string name="mps_lyrics_import">Import .lrc</string>
+    <string name="mps_lyrics_empty_title">No offline lyrics found</string>
+    <string name="mps_lyrics_empty_desc">Place a matching .lrc or .txt file next to this song, or import one directly from your device.</string>
+    <string name="mps_eq_title">Sound &amp; Equalizer</string>
+    <string name="mps_eq_presets">Presets</string>
+    <string name="mps_eq_unavailable">Hardware equalizer is unavailable on this device.</string>
+    <string name="mps_eq_open_system">Open System Equalizer</string>
+    <string name="mps_eq_system_unavailable">No system equalizer app found</string>
+    <string name="mps_bass_boost">Bass Boost</string>
+    <string name="mps_options_title">Player Options</string>
+    <string name="mps_add_to_playlist">Add to Playlist</string>
+    <string name="mps_visual_style_title">Player Visual Style</string>
+    <string name="mps_prop_quality">Quality: %1$s</string>
+    <string name="mps_timer_end_short">End</string>
+    <string name="mps_chip_timer">Timer</string>
+    <string name="mps_chip_eq">Sound &amp; EQ</string>
+    <string name="mps_chip_speed">Speed</string>
+    <string name="mps_ab_loop">A–B Loop</string>
+    <string name="mps_ab_set_b">Set B</string>
+    <string name="mps_ab_active">A–B On</string>
+    <string name="mps_ab_clear">Clear A–B loop</string>
+    <string name="mps_speed_pitch_title">Speed &amp; Pitch</string>
+    <string name="mps_pitch_title">Pitch</string>
+    <string name="mps_action_reset">Reset</string>
+    <string name="mps_queue_shuffle_upcoming">Shuffle Next</string>
+
 </resources>

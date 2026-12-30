@@ -57,4 +57,38 @@
     <string name="mpscr_menu_properties">प्रॉपर्टीज़</string>
     <string name="mpscr_up_next">आगे</string>
 
+    <!-- Material 3 Onboarding & Permissions -->
+    <string name="onboarding_all_ready">सभी अनुमतियाँ तैयार हैं</string>
+    <string name="onboarding_progress_label">सेटअप प्रगति</string>
+    <string name="onboarding_progress_count">%1$d / %2$d तैयार</string>
+    <string name="onboarding_section_permissions">अनुमतियाँ और वे क्यों ज़रूरी हैं</string>
+    <string name="onboarding_section_personalize">अपना अनुभव कस्टमाइज़ करें</string>
+    <string name="onboarding_grant_media_continue">आगे बढ़ने के लिए मीडिया एक्सेस दें</string>
+
+    <string name="perm_badge_granted">स्वीकृत</string>
+    <string name="perm_badge_required">आवश्यक</string>
+    <string name="perm_badge_recommended">सुझाया गया</string>
+    <string name="perm_badge_optional">वैकल्पिक</string>
+    <string name="perm_badge_off">बंद</string>
+
+    <string name="perm_media_title">वीडियो और म्यूज़िक लाइब्रेरी</string>
+    <string name="perm_media_desc">आपके डिवाइस पर मौजूद लोकल वीडियो, फ़िल्में, फ़ोल्डर और ऑफ़लाइन MP3/M4A/FLAC गाने खोजने और चलाने के लिए आवश्यक।</string>
+    <string name="perm_media_action">मीडिया एक्सेस दें</string>
+    <string name="perm_action_open_app_settings">ऐप सेटिंग्स खोलें</string>
+    <string name="perm_tag_videos">लोकल वीडियो</string>
+    <string name="perm_tag_music">ऑफ़लाइन म्यूज़िक</string>
+
+    <string name="perm_all_files_title">ऑल फ़ाइल्स एक्सेस</string>
+    <string name="perm_all_files_desc">बार-बार पॉपअप के बिना फ़ाइलें मूव, रीनेम या डिलीट करने, .srt/.ass/.lrc सबटाइटल व लिरिक्स लोड करने और प्राइवेट वॉल्ट व टूल्स के लिए ज़रूरी।</string>
+    <string name="perm_all_files_action">सेटिंग्स में चालू करें</string>
+    <string name="perm_tag_file_ops">फ़ाइल मैनेजर</string>
+    <string name="perm_tag_subtitles">सबटाइटल व लिरिक्स</string>
+    <string name="perm_tag_vault_tools">वॉल्ट व टूल्स</string>
+
+    <string name="perm_notif_title">नोटिफ़िकेशन</string>
+    <string name="perm_notif_desc">बैकग्राउंड म्यूज़िक कंट्रोल, लाइव गाना डाउनलोड प्रगति और नए अपडेट अलर्ट दिखाने के लिए उपयोग किया जाता है।</string>
+    <string name="perm_notif_action">नोटिफ़िकेशन चालू करें</string>
+    <string name="perm_tag_media_controls">मीडिया कंट्रोल</string>
+    <string name="perm_tag_downloads">डाउनलोड प्रगति</string>
+
 </resources>

@@ -26,8 +26,6 @@
     <string name="sett_resume_sub">Continue from where you left off</string>
     <string name="sett_autorotate_title">Auto Rotate</string>
     <string name="sett_autorotate_sub">Rotate screen with video orientation</string>
-    <string name="sett_intro_title">Show Startup Intro</string>
-    <string name="sett_intro_sub">Show logo splash when app opens</string>
     <string name="sett_minimalist_title">Minimalist Player</string>
     <string name="sett_minimalist_sub">Use a cleaner player interface with reduced controls</string>
     <string name="sett_header_overlay">Player Overlay Buttons</string>
@@ -204,6 +202,8 @@
     <string name="misc_crash_copied">Log Copied! Send it to Dev 🚀</string>
     <string name="misc_crash_unknown">Unknown Error</string>
     <string name="comp_miniplayer_fallback_title">VidMax Music</string>
+    <string name="sett_summary_boost_on">Boost On</string>
+    <string name="sett_summary_skip_silence_on">Skip Silence On</string>
 
 </resources>
 

@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.media.AudioManager
 import android.media.MediaScannerConnection
+import android.media.audiofx.BassBoost
+import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
@@ -21,6 +23,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.vidmax.player.R
@@ -39,9 +42,9 @@ import com.vidmax.player.data.repository.RecentPlayStore
 import com.vidmax.player.data.repository.VideoRepository
 import com.vidmax.player.service.PlaybackSessionBridge
 import com.vidmax.player.service.QueueForwardingPlayer
-import com.vidmax.player.ui.screen.AlbumArtRetriever
 import com.vidmax.player.ui.theme.AppFonts
 import com.vidmax.player.ui.theme.AppTheme
+import com.vidmax.player.utils.OfflineArtworkManager
 import com.vidmax.player.utils.StorageAccess
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +58,23 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/**
+ * Live state for the offline music player's hardware/system AudioFX equalizer
+ * and bass boost controls.
+ */
+data class AudioEqState(
+  val available: Boolean = false,
+  val enabled: Boolean = false,
+  val bandFreqsHz: List<Int> = emptyList(),
+  val minLevelMb: Int = -1500,
+  val maxLevelMb: Int = 1500,
+  val bandLevelsMb: List<Int> = emptyList(),
+  val presetNames: List<String> = emptyList(),
+  val selectedPresetIndex: Int = -1,
+  val bassBoostStrength: Int = 0,
+  val bassBoostAvailable: Boolean = false,
+)
 
 /**
  * Ported from mpvRex's PlaylistViewModel.PlaylistWithCount: a playlist row
@@ -137,6 +157,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
   private var offlineForwardingPlayer: QueueForwardingPlayer? = null
   private var audioArtworkJob: Job? = null
   private var loudnessEnhancer: LoudnessEnhancer? = null
+  private var audioEqualizer: Equalizer? = null
+  private var audioBassBoost: BassBoost? = null
+  private var audioSessionIdHolder: Int = 0
 
   private var isAudioLoaded: Boolean = false
 
@@ -711,7 +734,28 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
   private val _sleepTimerMinutes: MutableStateFlow<Int> = MutableStateFlow(0)
   val sleepTimerMinutes: StateFlow<Int> = _sleepTimerMinutes
+  private val _sleepTimerRemainingSeconds: MutableStateFlow<Int> = MutableStateFlow(0)
+  val sleepTimerRemainingSeconds: StateFlow<Int> = _sleepTimerRemainingSeconds.asStateFlow()
+  private val _sleepAtEndOfTrack: MutableStateFlow<Boolean> = MutableStateFlow(false)
+  val sleepAtEndOfTrack: StateFlow<Boolean> = _sleepAtEndOfTrack.asStateFlow()
   private var sleepTimerJob: Job? = null
+
+  private val _audioPlaybackSpeed: MutableStateFlow<Float> =
+      MutableStateFlow(prefs.getFloat("audio_playback_speed", 1.0f).coerceIn(0.25f, 2.5f))
+  val audioPlaybackSpeed: StateFlow<Float> = _audioPlaybackSpeed.asStateFlow()
+
+  private val _audioPlaybackPitch: MutableStateFlow<Float> =
+      MutableStateFlow(prefs.getFloat("audio_playback_pitch", 1.0f).coerceIn(0.5f, 2.0f))
+  val audioPlaybackPitch: StateFlow<Float> = _audioPlaybackPitch.asStateFlow()
+
+  private val _abLoopStartMs: MutableStateFlow<Long?> = MutableStateFlow(null)
+  val abLoopStartMs: StateFlow<Long?> = _abLoopStartMs.asStateFlow()
+
+  private val _abLoopEndMs: MutableStateFlow<Long?> = MutableStateFlow(null)
+  val abLoopEndMs: StateFlow<Long?> = _abLoopEndMs.asStateFlow()
+
+  private val _audioEqState: MutableStateFlow<AudioEqState> = MutableStateFlow(AudioEqState())
+  val audioEqState: StateFlow<AudioEqState> = _audioEqState.asStateFlow()
 
   private val prefListener: SharedPreferences.OnSharedPreferenceChangeListener =
       SharedPreferences.OnSharedPreferenceChangeListener { sharedPreferences, key ->
@@ -735,18 +779,23 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
-            .apply { skipSilenceEnabled = _skipSilence.value }
+            .apply {
+              skipSilenceEnabled = _skipSilence.value
+              playbackParameters =
+                  PlaybackParameters(_audioPlaybackSpeed.value, _audioPlaybackPitch.value)
+            }
 
     exoPlayer = player
 
-    // 🔥 Wire a fixed audio session at creation so the LoudnessEnhancer
-    // (volume boost >100%) can always attach — Media3 reports
-    // AUDIO_SESSION_ID_NOT_SET (0) until audio output initialises, which
-    // silently broke the music boost before.
+    // 🔥 Wire a fixed audio session at creation so LoudnessEnhancer, Equalizer,
+    // and BassBoost can always attach — Media3 reports AUDIO_SESSION_ID_NOT_SET (0)
+    // until audio output initialises.
     try {
       val sessionId: Int = audioManager.generateAudioSessionId()
+      audioSessionIdHolder = sessionId
       player.setAudioSessionId(sessionId)
-      loudnessEnhancer = LoudnessEnhancer(sessionId)
+      loudnessEnhancer = runCatching { LoudnessEnhancer(sessionId) }.getOrNull()
+      initAudioEffects(sessionId)
     } catch (e: Exception) {
     }
 
@@ -782,6 +831,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
           override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
               viewModelScope.launch(Dispatchers.Main) {
+                if (_sleepAtEndOfTrack.value) {
+                  _sleepAtEndOfTrack.value = false
+                  exoPlayer?.pause()
+                  exoPlayer?.seekTo(0L)
+                  _audioPosition.value = 0L
+                  return@launch
+                }
                 if (_audioRepeatMode.value == LoopMode.ONE) {
                   if (currentAudioList.isNotEmpty() &&
                       currentAudioIndex in currentAudioList.indices) {
@@ -908,6 +964,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
   private fun playAudioInternal(title: String, artist: String, path: String) {
     try {
+      clearAbLoop()
       val uri: Uri = if (path.startsWith("/")) Uri.fromFile(File(path)) else Uri.parse(path)
       val item =
           MediaItem.Builder()
@@ -917,6 +974,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
               .build()
 
       exoPlayer?.setMediaItem(item)
+      exoPlayer?.playbackParameters =
+          PlaybackParameters(_audioPlaybackSpeed.value, _audioPlaybackPitch.value)
       exoPlayer?.prepare()
 
       executePlay()
@@ -937,7 +996,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
       audioArtworkJob =
           viewModelScope.launch {
             val artBytes =
-                runCatching { AlbumArtRetriever.getArtwork(getApplication(), path) }.getOrNull()
+                runCatching {
+                  OfflineArtworkManager.getArtwork(getApplication(), path, title = title)
+                }.getOrNull()
             if (artBytes != null &&
                 artBytes.isNotEmpty() &&
                 _recentlyPlayedPath.value == path) {
@@ -1058,8 +1119,257 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun seekAudio(position: Long) {
-    exoPlayer?.seekTo(position)
-    _audioPosition.value = position
+    val safePos = position.coerceAtLeast(0L)
+    exoPlayer?.seekTo(safePos)
+    _audioPosition.value = safePos
+  }
+
+  fun seekAudioBy(deltaMs: Long) {
+    val duration = _audioDuration.value.takeIf { it > 0L } ?: exoPlayer?.duration?.coerceAtLeast(0L) ?: 0L
+    val current = exoPlayer?.currentPosition ?: _audioPosition.value
+    val target = if (duration > 0L) {
+      (current + deltaMs).coerceIn(0L, duration)
+    } else {
+      (current + deltaMs).coerceAtLeast(0L)
+    }
+    seekAudio(target)
+  }
+
+  fun setAudioPlaybackSpeed(speed: Float) {
+    val clamped = speed.coerceIn(0.25f, 2.5f)
+    _audioPlaybackSpeed.value = clamped
+    prefs.edit().putFloat("audio_playback_speed", clamped).apply()
+    exoPlayer?.playbackParameters = PlaybackParameters(clamped, _audioPlaybackPitch.value)
+  }
+
+  fun setAudioPlaybackPitch(pitch: Float) {
+    val clamped = pitch.coerceIn(0.5f, 2.0f)
+    _audioPlaybackPitch.value = clamped
+    prefs.edit().putFloat("audio_playback_pitch", clamped).apply()
+    exoPlayer?.playbackParameters = PlaybackParameters(_audioPlaybackSpeed.value, clamped)
+  }
+
+  fun resetAudioSpeedAndPitch() {
+    setAudioPlaybackSpeed(1.0f)
+    setAudioPlaybackPitch(1.0f)
+  }
+
+  fun markAbLoopPoint() {
+    val start = _abLoopStartMs.value
+    val end = _abLoopEndMs.value
+    val pos = (exoPlayer?.currentPosition ?: _audioPosition.value).coerceAtLeast(0L)
+    when {
+      start == null -> {
+        _abLoopStartMs.value = pos
+        _abLoopEndMs.value = null
+      }
+      end == null -> {
+        if (pos > start + 1000L) {
+          _abLoopEndMs.value = pos
+          seekAudio(start)
+        } else {
+          // If tapped too close to A, reset A to the current position
+          _abLoopStartMs.value = pos
+        }
+      }
+      else -> clearAbLoop()
+    }
+  }
+
+  fun clearAbLoop() {
+    _abLoopStartMs.value = null
+    _abLoopEndMs.value = null
+  }
+
+  fun getAudioSessionId(): Int = audioSessionIdHolder
+
+  private fun initAudioEffects(sessionId: Int) {
+    if (sessionId == 0) return
+    val eq = runCatching { Equalizer(0, sessionId) }.getOrNull()
+    audioEqualizer = eq
+    val bb = runCatching { BassBoost(0, sessionId) }.getOrNull()
+    audioBassBoost = bb
+
+    val eqEnabled = prefs.getBoolean("eq_enabled", false)
+    val savedPreset = prefs.getInt("eq_preset", -1)
+    val savedLevelsStr = prefs.getString("eq_band_levels", "") ?: ""
+    val savedBass = prefs.getInt("bass_boost_strength", 0).coerceIn(0, 1000)
+
+    if (eq != null) {
+      runCatching {
+        val numBands = eq.numberOfBands.toInt()
+        val range = eq.bandLevelRange
+        val minMb = range[0].toInt()
+        val maxMb = range[1].toInt()
+        val freqs = (0 until numBands).map { idx -> eq.getCenterFreq(idx.toShort()) / 1000 }
+        val presets = (0 until eq.numberOfPresets.toInt()).map { idx ->
+          eq.getPresetName(idx.toShort())
+        }
+
+        val parsedLevels = savedLevelsStr.split(",").mapNotNull { it.trim().toIntOrNull() }
+        if (parsedLevels.size == numBands) {
+          parsedLevels.forEachIndexed { idx, mb ->
+            eq.setBandLevel(idx.toShort(), mb.coerceIn(minMb, maxMb).toShort())
+          }
+        } else if (savedPreset in presets.indices) {
+          eq.usePreset(savedPreset.toShort())
+        }
+        eq.enabled = eqEnabled
+        val currentLevels = (0 until numBands).map { idx -> eq.getBandLevel(idx.toShort()).toInt() }
+
+        bb?.let {
+          runCatching {
+            it.setStrength(savedBass.toShort())
+            it.enabled = eqEnabled && savedBass > 0
+          }
+        }
+
+        _audioEqState.value = AudioEqState(
+            available = true,
+            enabled = eqEnabled,
+            bandFreqsHz = freqs,
+            minLevelMb = minMb,
+            maxLevelMb = maxMb,
+            bandLevelsMb = currentLevels,
+            presetNames = presets,
+            selectedPresetIndex = if (savedPreset in presets.indices && parsedLevels.size != numBands) savedPreset else -1,
+            bassBoostStrength = savedBass,
+            bassBoostAvailable = bb != null,
+        )
+      }.onFailure {
+        _audioEqState.value = AudioEqState(available = false, bassBoostAvailable = bb != null)
+      }
+    } else {
+      bb?.let {
+        runCatching {
+          it.setStrength(savedBass.toShort())
+          it.enabled = eqEnabled && savedBass > 0
+        }
+      }
+      _audioEqState.value = AudioEqState(
+          available = false,
+          enabled = eqEnabled,
+          bassBoostStrength = savedBass,
+          bassBoostAvailable = bb != null,
+      )
+    }
+  }
+
+  fun setEqualizerEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean("eq_enabled", enabled).apply()
+    runCatching { audioEqualizer?.enabled = enabled }
+    runCatching { audioBassBoost?.enabled = enabled && _audioEqState.value.bassBoostStrength > 0 }
+    _audioEqState.value = _audioEqState.value.copy(enabled = enabled)
+  }
+
+  fun setEqualizerPreset(presetIndex: Int) {
+    val eq = audioEqualizer ?: return
+    runCatching {
+      if (presetIndex !in 0 until eq.numberOfPresets.toInt()) return
+      eq.usePreset(presetIndex.toShort())
+      eq.enabled = true
+      val numBands = eq.numberOfBands.toInt()
+      val newLevels = (0 until numBands).map { idx -> eq.getBandLevel(idx.toShort()).toInt() }
+      prefs.edit()
+          .putBoolean("eq_enabled", true)
+          .putInt("eq_preset", presetIndex)
+          .putString("eq_band_levels", newLevels.joinToString(","))
+          .apply()
+      runCatching { audioBassBoost?.enabled = _audioEqState.value.bassBoostStrength > 0 }
+      _audioEqState.value = _audioEqState.value.copy(
+          enabled = true,
+          bandLevelsMb = newLevels,
+          selectedPresetIndex = presetIndex,
+      )
+    }
+  }
+
+  fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int) {
+    val eq = audioEqualizer ?: return
+    runCatching {
+      val state = _audioEqState.value
+      val clamped = levelMb.coerceIn(state.minLevelMb, state.maxLevelMb)
+      eq.setBandLevel(bandIndex.toShort(), clamped.toShort())
+      eq.enabled = true
+      val updatedLevels = state.bandLevelsMb.toMutableList().apply {
+        if (bandIndex in indices) this[bandIndex] = clamped
+      }
+      prefs.edit()
+          .putBoolean("eq_enabled", true)
+          .putInt("eq_preset", -1)
+          .putString("eq_band_levels", updatedLevels.joinToString(","))
+          .apply()
+      runCatching { audioBassBoost?.enabled = state.bassBoostStrength > 0 }
+      _audioEqState.value = state.copy(
+          enabled = true,
+          bandLevelsMb = updatedLevels,
+          selectedPresetIndex = -1,
+      )
+    }
+  }
+
+  fun setBassBoostStrength(strength: Int) {
+    val clamped = strength.coerceIn(0, 1000)
+    prefs.edit().putInt("bass_boost_strength", clamped).apply()
+    val state = _audioEqState.value
+    val shouldEnable = state.enabled || clamped > 0
+    if (shouldEnable && !state.enabled) {
+      prefs.edit().putBoolean("eq_enabled", true).apply()
+    }
+    runCatching {
+      audioBassBoost?.setStrength(clamped.toShort())
+      audioBassBoost?.enabled = shouldEnable && clamped > 0
+    }
+    _audioEqState.value = state.copy(enabled = shouldEnable, bassBoostStrength = clamped)
+  }
+
+  fun removeQueueItemAt(index: Int) {
+    if (index !in currentAudioList.indices) return
+    currentAudioList.removeAt(index)
+    if (currentAudioList.isEmpty()) {
+      currentAudioIndex = -1
+      _currentQueue.value = emptyList()
+      _currentQueueIndex.value = -1
+      stopAudioCompletely()
+      return
+    }
+    when {
+      index < currentAudioIndex -> currentAudioIndex--
+      index == currentAudioIndex -> {
+        currentAudioIndex = currentAudioIndex.coerceIn(0, currentAudioList.lastIndex)
+        val next = currentAudioList[currentAudioIndex]
+        _currentQueue.value = currentAudioList.toList()
+        _currentQueueIndex.value = currentAudioIndex
+        playAudioInternal(next.title, next.artist, next.path)
+        return
+      }
+    }
+    _currentQueue.value = currentAudioList.toList()
+    _currentQueueIndex.value = currentAudioIndex
+  }
+
+  fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+    if (fromIndex !in currentAudioList.indices || toIndex !in currentAudioList.indices || fromIndex == toIndex) return
+    val moved = currentAudioList.removeAt(fromIndex)
+    currentAudioList.add(toIndex, moved)
+    currentAudioIndex = when (currentAudioIndex) {
+      fromIndex -> toIndex
+      in (fromIndex + 1)..toIndex -> currentAudioIndex - 1
+      in toIndex until fromIndex -> currentAudioIndex + 1
+      else -> currentAudioIndex
+    }
+    _currentQueue.value = currentAudioList.toList()
+    _currentQueueIndex.value = currentAudioIndex
+  }
+
+  fun shuffleUpcomingQueue() {
+    if (currentAudioIndex < 0 || currentAudioIndex >= currentAudioList.lastIndex) return
+    val head = currentAudioList.subList(0, currentAudioIndex + 1).toList()
+    val upcoming = currentAudioList.subList(currentAudioIndex + 1, currentAudioList.size).shuffled()
+    currentAudioList.clear()
+    currentAudioList.addAll(head)
+    currentAudioList.addAll(upcoming)
+    _currentQueue.value = currentAudioList.toList()
   }
 
   private fun stopAudioCompletely() {
@@ -1078,9 +1388,18 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
           while (isActive) {
             exoPlayer?.let { player ->
-              if (player.isPlaying) _audioPosition.value = player.currentPosition
+              if (player.isPlaying) {
+                val pos = player.currentPosition
+                _audioPosition.value = pos
+                val start = _abLoopStartMs.value
+                val end = _abLoopEndMs.value
+                if (start != null && end != null && end > start && pos >= end) {
+                  player.seekTo(start)
+                  _audioPosition.value = start
+                }
+              }
             }
-            delay(500)
+            delay(250)
           }
         }
   }
@@ -1091,17 +1410,56 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     applyCurrentVolume()
   }
 
+  fun setSleepAtEndOfTrack(enabled: Boolean) {
+    _sleepAtEndOfTrack.value = enabled
+    if (enabled) {
+      sleepTimerJob?.cancel()
+      _sleepTimerMinutes.value = 0
+      _sleepTimerRemainingSeconds.value = 0
+    }
+  }
+
+  fun addSleepTimerMinutes(extraMinutes: Int) {
+    val currentSec = _sleepTimerRemainingSeconds.value
+    val totalSec = (currentSec + extraMinutes * 60).coerceAtLeast(0)
+    if (totalSec == 0) {
+      setSleepTimer(0)
+    } else {
+      startSleepTimerSeconds(totalSec)
+    }
+  }
+
   fun setSleepTimer(minutes: Int) {
-    _sleepTimerMinutes.value = minutes
+    if (minutes <= 0) {
+      sleepTimerJob?.cancel()
+      _sleepTimerMinutes.value = 0
+      _sleepTimerRemainingSeconds.value = 0
+      _sleepAtEndOfTrack.value = false
+      return
+    }
+    _sleepAtEndOfTrack.value = false
+    startSleepTimerSeconds(minutes * 60)
+  }
+
+  private fun startSleepTimerSeconds(totalSeconds: Int) {
     sleepTimerJob?.cancel()
-    if (minutes > 0) {
-      sleepTimerJob =
-          viewModelScope.launch {
-            delay(minutes * 60 * 1000L)
+    _sleepTimerMinutes.value = (totalSeconds + 59) / 60
+    _sleepTimerRemainingSeconds.value = totalSeconds
+    sleepTimerJob =
+        viewModelScope.launch {
+          var remaining = totalSeconds
+          while (remaining > 0 && isActive) {
+            delay(1000L)
+            remaining--
+            _sleepTimerRemainingSeconds.value = remaining
+            _sleepTimerMinutes.value = if (remaining > 0) (remaining + 59) / 60 else 0
+          }
+          if (isActive && remaining <= 0) {
             stopAudioCompletely()
             _sleepTimerMinutes.value = 0
+            _sleepTimerRemainingSeconds.value = 0
           }
-    }
+        }
   }
 
   fun setMiniPlayerVisible(visible: Boolean) {
@@ -1121,7 +1479,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
       exoPlayer?.release()
       offlineForwardingPlayer = null
-      loudnessEnhancer?.release()
+      runCatching { loudnessEnhancer?.release() }
+      runCatching { audioEqualizer?.release() }
+      runCatching { audioBassBoost?.release() }
+      audioEqualizer = null
+      audioBassBoost = null
     } catch (e: Exception) {
       e.printStackTrace()
     }

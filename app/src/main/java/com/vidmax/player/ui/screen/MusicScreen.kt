@@ -670,71 +670,16 @@ fun MusicScreen(
                 top = topContentInset + 6.dp,
                 bottom = listBottomPadding)) {
 
-          // HEADER COUNT + PLAY ALL / SHUFFLE ACTIONS
+          // HEADER COUNT
           item(key = "music_header_controls") {
             if (isShowingSongList) {
-              Row(
-                  modifier = Modifier
-                      .fillMaxWidth()
-                      .padding(top = 2.dp, bottom = 4.dp),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Text(
-                    text = pluralStringResource(R.plurals.msc_songs_count, displayedList.size, displayedList.size),
-                    color = colors.onSurfaceVariant.copy(alpha = 0.85f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                if (displayedList.isNotEmpty()) {
-                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(colors.primary)
-                            .clickable { onAudioClick(displayedList, 0) }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                      Icon(
-                          painter = painterResource(id = R.drawable.ic_play),
-                          contentDescription = null,
-                          tint = colors.onPrimary,
-                          modifier = Modifier.size(12.dp),
-                      )
-                      Text(
-                          text = stringResource(R.string.msc_action_play_all),
-                          color = colors.onPrimary,
-                          fontSize = 12.sp,
-                          fontWeight = FontWeight.Bold,
-                      )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(colors.surfaceContainerHigh)
-                            .clickable { onAudioClick(displayedList.shuffled(), 0) }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                      Icon(
-                          painter = painterResource(id = R.drawable.ic_tabler_arrows_shuffle),
-                          contentDescription = null,
-                          tint = colors.onSurface,
-                          modifier = Modifier.size(13.dp),
-                      )
-                      Text(
-                          text = stringResource(R.string.msc_action_shuffle),
-                          color = colors.onSurface,
-                          fontSize = 12.sp,
-                          fontWeight = FontWeight.SemiBold,
-                      )
-                    }
-                  }
-                }
-              }
+              Text(
+                  text = pluralStringResource(R.plurals.msc_songs_count, displayedList.size, displayedList.size),
+                  color = colors.onSurfaceVariant.copy(alpha = 0.85f),
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.Medium,
+                  modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
+              )
             } else {
               val countText = when {
                 currentTab == "Albums" && activeAlbumName == null ->

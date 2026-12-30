@@ -26,8 +26,6 @@
     <string name="sett_resume_sub">যেখানে থেমেছিলেন সেখান থেকে চালিয়ে যান</string>
     <string name="sett_autorotate_title">স্বয়ংক্রিয় ঘূর্ণন</string>
     <string name="sett_autorotate_sub">ভিডিওর অভিমুখ অনুযায়ী স্ক্রিন ঘোরান</string>
-    <string name="sett_intro_title">স্টার্টআপ ইন্ট্রো দেখান</string>
-    <string name="sett_intro_sub">অ্যাপ খুললে লোগো স্প্ল্যাশ দেখান</string>
     <string name="sett_minimalist_title">মিনিমালিস্ট প্লেয়ার</string>
     <string name="sett_minimalist_sub">কম নিয়ন্ত্রণসহ পরিষ্কার প্লেয়ার ইন্টারফেস ব্যবহার করুন</string>
     <string name="sett_header_overlay">প্লেয়ার ওভারলে বোতাম</string>
@@ -202,5 +200,7 @@
     <string name="misc_crash_copied">লগ কপি হয়েছে! ডেভকে পাঠান 🚀</string>
     <string name="misc_crash_unknown">অজানা ত্রুটি</string>
     <string name="comp_miniplayer_fallback_title">VidMax মিউজিক</string>
+    <string name="sett_summary_boost_on">বুস্ট চালু</string>
+    <string name="sett_summary_skip_silence_on">নীরবতা বাদ চালু</string>
 
 </resources>

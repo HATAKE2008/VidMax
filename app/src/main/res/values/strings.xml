@@ -57,4 +57,38 @@
     <string name="mpscr_menu_properties">Properties</string>
     <string name="mpscr_up_next">Up Next</string>
 
+    <!-- Material 3 Onboarding & Permissions -->
+    <string name="onboarding_all_ready">All permissions ready</string>
+    <string name="onboarding_progress_label">Setup progress</string>
+    <string name="onboarding_progress_count">%1$d / %2$d ready</string>
+    <string name="onboarding_section_permissions">Permissions &amp; Why They Matter</string>
+    <string name="onboarding_section_personalize">Personalize Your Experience</string>
+    <string name="onboarding_grant_media_continue">Grant Media Access to Continue</string>
+
+    <string name="perm_badge_granted">Granted</string>
+    <string name="perm_badge_required">Required</string>
+    <string name="perm_badge_recommended">Recommended</string>
+    <string name="perm_badge_optional">Optional</string>
+    <string name="perm_badge_off">Off</string>
+
+    <string name="perm_media_title">Videos &amp; Music Library</string>
+    <string name="perm_media_desc">Lets VidMax find and play your local videos, movies, folders, and offline MP3/M4A/FLAC music files stored on this device.</string>
+    <string name="perm_media_action">Allow Media Access</string>
+    <string name="perm_action_open_app_settings">Open App Settings</string>
+    <string name="perm_tag_videos">Local Videos</string>
+    <string name="perm_tag_music">Offline Music</string>
+
+    <string name="perm_all_files_title">All Files Access</string>
+    <string name="perm_all_files_desc">Enables moving, renaming, and deleting files without repeated popups, loading external .srt/.ass/.lrc subtitles &amp; lyrics, and using Private Vault &amp; Video-to-MP3 tools.</string>
+    <string name="perm_all_files_action">Enable in Settings</string>
+    <string name="perm_tag_file_ops">File Manager</string>
+    <string name="perm_tag_subtitles">Subtitles &amp; Lyrics</string>
+    <string name="perm_tag_vault_tools">Vault &amp; Tools</string>
+
+    <string name="perm_notif_title">Notifications</string>
+    <string name="perm_notif_desc">Shows background music playback controls in your notification shade, live song download progress, and new version alerts.</string>
+    <string name="perm_notif_action">Allow Notifications</string>
+    <string name="perm_tag_media_controls">Media Controls</string>
+    <string name="perm_tag_downloads">Download Progress</string>
+
 </resources>

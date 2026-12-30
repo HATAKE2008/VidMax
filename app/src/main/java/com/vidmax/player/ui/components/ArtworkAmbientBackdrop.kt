@@ -2,6 +2,7 @@ package com.vidmax.player.ui.components
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
@@ -104,6 +105,68 @@ fun rememberArtworkVisualTheme(
 
         artworkThemeCache.put(cacheKey, extracted)
         theme = extracted
+    }
+
+    return theme
+}
+
+/**
+ * Extracts a blurred ambient bitmap and color palette from raw offline album
+ * artwork bytes (embedded tags or cached cover JPEG). Runs safely off the main
+ * thread and caches results alongside online artwork themes.
+ */
+@Composable
+fun rememberOfflineArtworkVisualTheme(
+    cacheKey: String,
+    artBytes: ByteArray?,
+): ArtworkVisualTheme {
+    val fullKey = if (cacheKey.isNotBlank() && artBytes != null && artBytes.isNotEmpty()) {
+        "offline:$cacheKey:${artBytes.size}"
+    } else {
+        null
+    }
+
+    var theme by remember(fullKey) {
+        mutableStateOf(fullKey?.let { artworkThemeCache.get(it) } ?: ArtworkVisualTheme.Default)
+    }
+
+    LaunchedEffect(fullKey) {
+        if (fullKey == null || artBytes == null || artBytes.isEmpty()) {
+            theme = ArtworkVisualTheme.Default
+            return@LaunchedEffect
+        }
+        val cached = artworkThemeCache.get(fullKey)
+        if (cached != null) {
+            theme = cached
+            return@LaunchedEffect
+        }
+        val bitmap = withContext(Dispatchers.IO) {
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(artBytes, 0, artBytes.size, bounds)
+                var sampleSize = 1
+                val longest = maxOf(bounds.outWidth, bounds.outHeight)
+                if (longest > SMALL_FETCH_SIZE * 2) {
+                    while (longest / (sampleSize * 2) >= SMALL_FETCH_SIZE) {
+                        sampleSize *= 2
+                    }
+                }
+                val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                BitmapFactory.decodeByteArray(artBytes, 0, artBytes.size, opts)
+            }.getOrNull()
+        } ?: run {
+            theme = ArtworkVisualTheme.Default
+            return@LaunchedEffect
+        }
+
+        val extracted = withContext(Dispatchers.Default) {
+            runCatching { extractThemeFromBitmap(bitmap) }.getOrNull()
+        }
+        if (!bitmap.isRecycled) bitmap.recycle()
+        if (extracted != null) {
+            artworkThemeCache.put(fullKey, extracted)
+            theme = extracted
+        }
     }
 
     return theme

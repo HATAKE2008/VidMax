@@ -57,4 +57,38 @@
     <string name="mpscr_menu_properties">প্রপার্টিজ</string>
     <string name="mpscr_up_next">পরবর্তী</string>
 
+    <!-- Material 3 Onboarding & Permissions -->
+    <string name="onboarding_all_ready">সব অনুমতি প্রস্তুত</string>
+    <string name="onboarding_progress_label">সেটআপ অগ্রগতি</string>
+    <string name="onboarding_progress_count">%1$d / %2$d প্রস্তুত</string>
+    <string name="onboarding_section_permissions">অনুমতি ও কেন প্রয়োজন</string>
+    <string name="onboarding_section_personalize">আপনার অভিজ্ঞতা সাজিয়ে নিন</string>
+    <string name="onboarding_grant_media_continue">চালিয়ে যেতে মিডিয়া অ্যাক্সেস দিন</string>
+
+    <string name="perm_badge_granted">অনুমোদিত</string>
+    <string name="perm_badge_required">আবশ্যক</string>
+    <string name="perm_badge_recommended">প্রস্তাবিত</string>
+    <string name="perm_badge_optional">ঐচ্ছিক</string>
+    <string name="perm_badge_off">বন্ধ</string>
+
+    <string name="perm_media_title">ভিডিও ও মিউজিক লাইব্রেরি</string>
+    <string name="perm_media_desc">আপনার ডিভাইসে থাকা লোকাল ভিডিও, সিনেমা, ফোল্ডার এবং অফলাইন MP3/M4A/FLAC গান খুঁজতে ও চালাতে এটি প্রয়োজন।</string>
+    <string name="perm_media_action">মিডিয়া অ্যাক্সেস দিন</string>
+    <string name="perm_action_open_app_settings">অ্যাপ সেটিংস খুলুন</string>
+    <string name="perm_tag_videos">লোকাল ভিডিও</string>
+    <string name="perm_tag_music">অফলাইন মিউজিক</string>
+
+    <string name="perm_all_files_title">সব ফাইল অ্যাক্সেস</string>
+    <string name="perm_all_files_desc">বারবার পপআপ ছাড়াই ফাইল সরানো, নাম বদলানো ও মুছে ফেলা, বাহ্যিক .srt/.ass/.lrc সাবটাইটেল ও লিরিক্স লোড করা এবং প্রাইভেট ভল্ট ও টুলস ব্যবহারের জন্য প্রয়োজন।</string>
+    <string name="perm_all_files_action">সেটিংসে চালু করুন</string>
+    <string name="perm_tag_file_ops">ফাইল ম্যানেজার</string>
+    <string name="perm_tag_subtitles">সাবটাইটেল ও লিরিক্স</string>
+    <string name="perm_tag_vault_tools">ভল্ট ও টুলস</string>
+
+    <string name="perm_notif_title">নোটিফিকেশন</string>
+    <string name="perm_notif_desc">ব্যাকগ্রাউন্ড মিউজিক প্লেব্যাক কন্ট্রোল, লাইভ গান ডাউনলোড অগ্রগতি এবং নতুন আপডেট অ্যালার্ট দেখানোর জন্য ব্যবহৃত হয়।</string>
+    <string name="perm_notif_action">নোটিফিকেশন চালু করুন</string>
+    <string name="perm_tag_media_controls">মিডিয়া কন্ট্রোল</string>
+    <string name="perm_tag_downloads">ডাউনলোড অগ্রগতি</string>
+
 </resources>

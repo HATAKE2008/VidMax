@@ -1,15 +1,28 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+)
 package com.vidmax.player.ui.screen
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,11 +30,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,7 +40,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,27 +47,36 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,7 +88,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -84,6 +105,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.vidmax.player.BuildConfig
@@ -107,9 +129,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// VidMax Settings: a calm index with search, opening one focused page per
-// category (Appearance, Playback, Gestures, Audio, Library, Storage & Backup,
-// Updates, About). Every row is a preference the player already reads.
 private data class SettingsSearchHit(
     val page: String,
     val title: String,
@@ -128,9 +147,20 @@ private fun iconForPage(page: String): Int = when (page) {
     "gestures" -> R.drawable.ic_tabler_hand_click
     "audio" -> R.drawable.ic_tabler_volume
     "library" -> R.drawable.ic_tabler_folder
-    "storage" -> R.drawable.ic_tabler_server
+    "storage" -> R.drawable.ic_tabler_shield_lock
     "updates" -> R.drawable.ic_tabler_refresh
     else -> R.drawable.ic_tabler_info_circle
+}
+
+@Composable
+private fun iconBadgeColors(categoryKey: String): Pair<Color, Color> {
+    val c = MaterialTheme.colorScheme
+    return when (categoryKey) {
+        "appearance", "about" -> c.primaryContainer to c.onPrimaryContainer
+        "playback", "audio" -> c.secondaryContainer to c.onSecondaryContainer
+        "gestures", "updates" -> c.tertiaryContainer to c.onTertiaryContainer
+        else -> c.surfaceContainerHigh to c.primary
+    }
 }
 
 @Composable
@@ -155,38 +185,41 @@ fun SettingsScreen(
     var showLanguageDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
-    // ── Storage Access (All files access) state ──────────────────────
-    // Re-checked on every ON_RESUME so returning from system settings
-    // immediately reflects the grant without manual refresh.
-    val settingsActivity = remember(context) {
-        context as? androidx.activity.ComponentActivity
-    }
-    var fullAccessTick by remember { mutableStateOf(0) }
+    // Live permission states re-checked every ON_RESUME
+    val settingsActivity = remember(context) { context as? ComponentActivity }
+    var permTick by remember { mutableIntStateOf(0) }
     DisposableEffect(settingsActivity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) fullAccessTick++
+            if (event == Lifecycle.Event.ON_RESUME) permTick++
         }
         settingsActivity?.lifecycle?.addObserver(observer)
         onDispose { settingsActivity?.lifecycle?.removeObserver(observer) }
     }
-    val hasFullAccess = remember(context, fullAccessTick) {
+    val hasMediaAccess = remember(context, permTick) {
+        StorageAccess.hasMediaPermissions(context)
+    }
+    val hasFullAccess = remember(context, permTick) {
         StorageAccess.hasFullStorageAccess(context)
+    }
+    var hasNotifAccess by remember(context, permTick) {
+        mutableStateOf(StorageAccess.hasNotificationPermission(context))
+    }
+
+    val notifLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifAccess = granted || StorageAccess.hasNotificationPermission(context)
     }
 
     val appPrefs = remember { context.getSharedPreferences("AppPrefs", Context.MODE_PRIVATE) }
     val vidmaxPrefs = remember { context.getSharedPreferences("vidmax_settings", Context.MODE_PRIVATE) }
-    // Bumped after a Settings Import so remember{} reads below reload from disk.
-    var backupTick by remember { mutableStateOf(0) }
-    var showIntro by remember(backupTick) { mutableStateOf(vidmaxPrefs.getBoolean("show_startup_intro", true)) }
+    var backupTick by remember { mutableIntStateOf(0) }
     var showSpeedButton by remember(backupTick) { mutableStateOf(vidmaxPrefs.getBoolean("show_speed_button", true)) }
     var showLoopButton by remember(backupTick) { mutableStateOf(vidmaxPrefs.getBoolean("show_loop_button", true)) }
     var showZoomButtons by remember(backupTick) { mutableStateOf(vidmaxPrefs.getBoolean("show_zoom_buttons", true)) }
     var showExtraButtons by remember(backupTick) { mutableStateOf(vidmaxPrefs.getBoolean("show_extra_buttons", true)) }
-    var updateNotifications by remember {
-        mutableStateOf(appPrefs.getBoolean("update_notifications", true))
-    }
+    var updateNotifications by remember { mutableStateOf(appPrefs.getBoolean("update_notifications", true)) }
 
-    // Prefs the player also reads; these rows mirror the in-player sheet.
     var bgPlayEnabled by remember(backupTick) { mutableStateOf(vidmaxPrefs.getBoolean("bg_play_enabled", false)) }
     var autoHideControls by remember(backupTick) { mutableStateOf(vidmaxPrefs.getBoolean("auto_hide_controls", true)) }
     var brightnessGesture by remember(backupTick) {
@@ -198,12 +231,11 @@ fun SettingsScreen(
     var pinchZoomEnabled by remember(backupTick) { mutableStateOf(vidmaxPrefs.getBoolean("pinch_zoom_enabled", true)) }
     var horizontalSeekGesture by remember(backupTick) { mutableStateOf(vidmaxPrefs.getBoolean("gesture_horizontal_seek_enabled", true)) }
     var showDoubleTapIndicator by remember(backupTick) { mutableStateOf(vidmaxPrefs.getBoolean("show_double_tap_indicator", true)) }
-    var doubleTapSeekSeconds by remember(backupTick) { mutableStateOf(vidmaxPrefs.getInt("double_tap_seek_seconds", 10)) }
+    var doubleTapSeekSeconds by remember(backupTick) { mutableIntStateOf(vidmaxPrefs.getInt("double_tap_seek_seconds", 10)) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<UpdateChecker.CheckResult?>(null) }
     val scope = rememberCoroutineScope()
 
-    // Localized Toast messages (hoisted: stringResource can't run inside launch{}).
     val fontImportedFmt = stringResource(R.string.sett_font_imported)
     val fontImportFail = stringResource(R.string.sett_font_import_fail)
     val exportOkMsg = stringResource(R.string.sett_export_ok)
@@ -229,7 +261,7 @@ fun SettingsScreen(
         DarkMode.System -> isSystemDark
     }
 
-    // --- Font changer state ---
+    // Font changer state
     val currentFontId by viewModel.appFontId.collectAsState()
     val importedFonts by viewModel.importedFonts.collectAsState()
     var pendingDeleteFont by remember { mutableStateOf<String?>(null) }
@@ -252,13 +284,12 @@ fun SettingsScreen(
         }
     }
 
-    // ── Backup & Restore (SAF, no storage permission) ──────────────────
+    // Backup & Restore (SAF)
     var isBackingUp by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        if (isBackingUp) return@rememberLauncherForActivityResult
+        if (uri == null || isBackingUp) return@rememberLauncherForActivityResult
         isBackingUp = true
         scope.launch {
             val ok = runCatching {
@@ -271,11 +302,7 @@ fun SettingsScreen(
                 true
             }.getOrDefault(false)
             isBackingUp = false
-            Toast.makeText(
-                context,
-                if (ok) exportOkMsg else exportFailMsg,
-                Toast.LENGTH_SHORT
-            ).show()
+            Toast.makeText(context, if (ok) exportOkMsg else exportFailMsg, Toast.LENGTH_SHORT).show()
         }
     }
     val importLauncher = rememberLauncherForActivityResult(
@@ -314,7 +341,7 @@ fun SettingsScreen(
         }
     }
 
-    // ── Settings search: matches page titles, summaries and keywords ───
+    // Search blobs
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val appearanceBlob = listOf(
         stringResource(R.string.sett_header_appearance),
@@ -349,8 +376,6 @@ fun SettingsScreen(
         stringResource(R.string.sett_resume_sub),
         stringResource(R.string.sett_autorotate_title),
         stringResource(R.string.sett_autorotate_sub),
-        stringResource(R.string.sett_intro_title),
-        stringResource(R.string.sett_intro_sub),
         stringResource(R.string.sett_minimalist_title),
         stringResource(R.string.sett_minimalist_sub),
         stringResource(R.string.sett_bgplay_title),
@@ -402,7 +427,9 @@ fun SettingsScreen(
         stringResource(R.string.sett_storage_perm_sub),
         stringResource(R.string.sett_storage_allow_title),
         stringResource(R.string.sett_storage_allow_sub),
-        "storage files access"
+        stringResource(R.string.perm_media_title),
+        stringResource(R.string.perm_notif_title),
+        "storage files access permissions notifications"
     ).joinToString(" ")
     val updatesBlob = listOf(
         stringResource(R.string.sett_header_updates),
@@ -440,7 +467,28 @@ fun SettingsScreen(
         searchWords.all { haystack.contains(it) }
     }
 
-    // ── Page navigation (state-based, no extra dependency) ─────────────
+    // Dynamic home category subtitles
+    val liveAppearanceSummary = buildString {
+        append(currentTheme.name)
+        append(" · ")
+        append(darkModeDisplayName(darkMode))
+        if (deviceSupportsGlass) {
+            append(" · ")
+            append(
+                if (glassEffectEnabled) stringResource(R.string.sett_ui_style_glass)
+                else stringResource(R.string.sett_ui_style_normal)
+            )
+        }
+    }
+    val liveAudioSummary = buildString {
+        val parts = mutableListOf<String>()
+        if (audioBoost) parts.add(stringResource(R.string.sett_summary_boost_on))
+        if (skipSilence) parts.add(stringResource(R.string.sett_summary_skip_silence_on))
+        if (parts.isEmpty()) append(stringResource(R.string.sett_nav_audio_sub))
+        else append(parts.joinToString(" · "))
+    }
+
+    // Page navigation
     var currentPage by rememberSaveable { mutableStateOf("home") }
     val safePage = if (currentPage in SETTINGS_PAGES) currentPage else "home"
     val pageTitle = when (safePage) {
@@ -459,60 +507,116 @@ fun SettingsScreen(
     }
 
     val installedVersion = stringResource(R.string.sett_installed_version, BuildConfig.VERSION_NAME)
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+    // Reset collapsed app bar when changing pages
+    LaunchedEffect(safePage) {
+        scrollBehavior.state.heightOffset = 0f
+        scrollBehavior.state.contentOffset = 0f
+    }
+
+    val colors = MaterialTheme.colorScheme
+    val topBarColors = TopAppBarDefaults.topAppBarColors(
+        containerColor = colors.background,
+        scrolledContainerColor = colors.surfaceContainerLow,
+        titleContentColor = colors.onBackground,
+    )
+
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection)
+            .imePadding(),
+        containerColor = colors.background,
+        topBar = {
+            if (safePage == "home") {
+                LargeTopAppBar(
+                    title = {
+                        Text(
+                            text = pageTitle,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = {
+                        FilledTonalIconButton(
+                            onClick = onBack,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = colors.surfaceContainerHigh,
+                                contentColor = colors.onSurface
+                            ),
+                            modifier = Modifier.padding(start = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_arrow_left),
+                                contentDescription = stringResource(R.string.sett_cd_back),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    },
+                    colors = topBarColors,
+                    scrollBehavior = scrollBehavior
+                )
+            } else {
+                MediumTopAppBar(
+                    title = {
+                        Text(
+                            text = pageTitle,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = {
+                        FilledTonalIconButton(
+                            onClick = { currentPage = "home" },
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = colors.surfaceContainerHigh,
+                                contentColor = colors.onSurface
+                            ),
+                            modifier = Modifier.padding(start = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_arrow_left),
+                                contentDescription = stringResource(R.string.sett_cd_back),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    },
+                    colors = topBarColors,
+                    scrollBehavior = scrollBehavior
+                )
+            }
+        }
+    ) { innerPadding ->
+        AnimatedContent(
+            targetState = safePage,
+            transitionSpec = {
+                val enteringSub = targetState != "home" && initialState == "home"
+                val exitingToHome = targetState == "home" && initialState != "home"
+                if (enteringSub) {
+                    (fadeIn(tween(220)) + slideInHorizontally(tween(280)) { it / 5 })
+                        .togetherWith(fadeOut(tween(160)) + slideOutHorizontally(tween(220)) { -it / 6 })
+                } else if (exitingToHome) {
+                    (fadeIn(tween(220)) + slideInHorizontally(tween(280)) { -it / 5 })
+                        .togetherWith(fadeOut(tween(160)) + slideOutHorizontally(tween(220)) { it / 5 })
+                } else {
+                    fadeIn(tween(180)).togetherWith(fadeOut(tween(140)))
+                }
+            },
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .systemBarsPadding()
-                .imePadding()
-        ) {
-            // ── Top bar: page title + back to Home ─────────────────────
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { if (safePage == "home") onBack() else currentPage = "home" }) {
-                    Icon(
-                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_arrow_left),
-                        contentDescription = stringResource(R.string.sett_cd_back),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = pageTitle,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (safePage == "home") {
-                        Text(
-                            text = "VidMax v${BuildConfig.VERSION_NAME}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Normal,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
-                }
-            }
-
-            // ── Page content ──────────────────────────────────────────
-            when (safePage) {
+                .padding(innerPadding),
+            label = "settingsPageTransition"
+        ) { page ->
+            when (page) {
                 "home" -> SettingsPage {
                     item {
                         VidMaxSearchBar(
                             query = searchQuery,
                             onQueryChange = { searchQuery = it },
-                            placeholder = stringResource(R.string.sett_search_hint)
+                            placeholder = stringResource(R.string.sett_search_hint),
                         )
                     }
                     if (searchQuery.isBlank()) {
@@ -521,8 +625,9 @@ fun SettingsScreen(
                             SettingsGroupCard {
                                 SettingsNavRow(
                                     title = stringResource(R.string.sett_header_appearance),
-                                    subtitle = stringResource(R.string.sett_nav_appearance_sub),
+                                    subtitle = liveAppearanceSummary,
                                     iconRes = iconForPage("appearance"),
+                                    categoryKey = "appearance",
                                     onClick = { currentPage = "appearance" }
                                 )
                             }
@@ -534,20 +639,21 @@ fun SettingsScreen(
                                     title = stringResource(R.string.sett_header_playback),
                                     subtitle = stringResource(R.string.sett_nav_playback_sub),
                                     iconRes = iconForPage("playback"),
+                                    categoryKey = "playback",
                                     onClick = { currentPage = "playback" }
                                 )
-                                SettingsGroupDivider()
                                 SettingsNavRow(
                                     title = stringResource(R.string.sett_header_gestures),
                                     subtitle = stringResource(R.string.sett_nav_gestures_sub),
                                     iconRes = iconForPage("gestures"),
+                                    categoryKey = "gestures",
                                     onClick = { currentPage = "gestures" }
                                 )
-                                SettingsGroupDivider()
                                 SettingsNavRow(
                                     title = stringResource(R.string.sett_header_audio),
-                                    subtitle = stringResource(R.string.sett_nav_audio_sub),
+                                    subtitle = liveAudioSummary,
                                     iconRes = iconForPage("audio"),
+                                    categoryKey = "audio",
                                     onClick = { currentPage = "audio" }
                                 )
                             }
@@ -559,13 +665,14 @@ fun SettingsScreen(
                                     title = stringResource(R.string.sett_header_library),
                                     subtitle = stringResource(R.string.sett_nav_library_sub),
                                     iconRes = iconForPage("library"),
+                                    categoryKey = "library",
                                     onClick = { currentPage = "library" }
                                 )
-                                SettingsGroupDivider()
                                 SettingsNavRow(
                                     title = stringResource(R.string.sett_page_storage_backup),
                                     subtitle = stringResource(R.string.sett_nav_storage_sub),
                                     iconRes = iconForPage("storage"),
+                                    categoryKey = "storage",
                                     onClick = { currentPage = "storage" }
                                 )
                             }
@@ -575,77 +682,74 @@ fun SettingsScreen(
                             SettingsGroupCard {
                                 SettingsNavRow(
                                     title = stringResource(R.string.sett_header_updates),
-                                    subtitle = stringResource(R.string.sett_nav_updates_sub),
+                                    subtitle = installedVersion,
                                     iconRes = iconForPage("updates"),
+                                    categoryKey = "updates",
                                     onClick = { currentPage = "updates" }
                                 )
-                                SettingsGroupDivider()
                                 SettingsNavRow(
                                     title = stringResource(R.string.sett_page_about),
                                     subtitle = stringResource(R.string.sett_nav_about_sub),
                                     iconRes = iconForPage("about"),
+                                    categoryKey = "about",
                                     onClick = { currentPage = "about" }
                                 )
                             }
                         }
                     } else if (matchedHits.isEmpty()) {
                         item {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                                    .padding(horizontal = 24.dp, vertical = 36.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = colors.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(64.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                    contentAlignment = Alignment.Center
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 36.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Icon(
-                                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_search),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(28.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    text = stringResource(R.string.sett_search_no_results),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = stringResource(R.string.sett_search_no_results_sub),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 14.sp,
-                                    lineHeight = 20.sp,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(top = 6.dp, start = 8.dp, end = 8.dp)
-                                )
-                                Spacer(modifier = Modifier.height(20.dp))
-                                OutlinedButton(
-                                    onClick = { searchQuery = "" },
-                                    shape = RoundedCornerShape(50),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_x),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .background(colors.surfaceContainerHigh),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_search),
+                                            contentDescription = null,
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(16.dp))
                                     Text(
-                                        text = stringResource(R.string.comp_search_clear),
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium
+                                        text = stringResource(R.string.sett_search_no_results),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                        textAlign = TextAlign.Center
                                     )
+                                    Text(
+                                        text = stringResource(R.string.sett_search_no_results_sub),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(top = 6.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(20.dp))
+                                    OutlinedButton(
+                                        onClick = { searchQuery = "" },
+                                        shape = CircleShape,
+                                        border = BorderStroke(1.dp, colors.outlineVariant)
+                                    ) {
+                                        Icon(
+                                            imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_x),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(stringResource(R.string.comp_search_clear))
+                                    }
                                 }
                             }
                         }
@@ -661,12 +765,12 @@ fun SettingsScreen(
                         }
                         item {
                             SettingsGroupCard {
-                                matchedHits.forEachIndexed { index, hit ->
-                                    if (index > 0) SettingsGroupDivider()
+                                matchedHits.forEach { hit ->
                                     SettingsNavRow(
                                         title = hit.title,
                                         subtitle = hit.subtitle,
                                         iconRes = iconForPage(hit.page),
+                                        categoryKey = hit.page,
                                         highlightTerms = searchWords,
                                         onClick = {
                                             searchQuery = ""
@@ -707,7 +811,7 @@ fun SettingsScreen(
                     item {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(vertical = 4.dp),
+                            contentPadding = PaddingValues(vertical = 6.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             items(AppTheme.values()) { theme ->
@@ -734,6 +838,7 @@ fun SettingsScreen(
                                     else -> stringResource(R.string.sett_ui_style_sub_normal)
                                 },
                                 iconRes = R.drawable.ic_tabler_sparkles,
+                                categoryKey = "appearance",
                                 options = listOf(
                                     stringResource(R.string.sett_ui_style_glass),
                                     stringResource(R.string.sett_ui_style_normal)
@@ -746,11 +851,11 @@ fun SettingsScreen(
                                     }
                                 }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_amoled_title),
                                 subtitle = stringResource(R.string.sett_amoled_sub),
                                 iconRes = R.drawable.ic_tabler_moon,
+                                categoryKey = "appearance",
                                 checked = amoledMode,
                                 enabled = isCurrentlyDark,
                                 onCheckedChange = { viewModel.setAmoledMode(it) }
@@ -763,6 +868,7 @@ fun SettingsScreen(
                                 title = stringResource(R.string.language_title),
                                 subtitle = AppLocale.displayNameFor(appLocale),
                                 iconRes = R.drawable.ic_tabler_language,
+                                categoryKey = "appearance",
                                 trailing = { SettingsChevron() },
                                 onClick = { showLanguageDialog = true }
                             )
@@ -823,52 +929,42 @@ fun SettingsScreen(
                                 title = stringResource(R.string.sett_resume_title),
                                 subtitle = stringResource(R.string.sett_resume_sub),
                                 iconRes = R.drawable.ic_tabler_history,
+                                categoryKey = "playback",
                                 checked = resumePlayback,
                                 onCheckedChange = { viewModel.setResumePlayback(it) }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_autorotate_title),
                                 subtitle = stringResource(R.string.sett_autorotate_sub),
                                 iconRes = R.drawable.ic_tabler_device_mobile_rotated,
+                                categoryKey = "playback",
                                 checked = autoRotate,
                                 onCheckedChange = { viewModel.setAutoRotate(it) }
                             )
-                            SettingsGroupDivider()
-                            SettingsGroupToggle(
-                                title = stringResource(R.string.sett_intro_title),
-                                subtitle = stringResource(R.string.sett_intro_sub),
-                                iconRes = R.drawable.ic_tabler_rocket,
-                                checked = showIntro,
-                                onCheckedChange = { on ->
-                                    showIntro = on
-                                    vidmaxPrefs.edit().putBoolean("show_startup_intro", on).apply()
-                                }
-                            )
-                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_minimalist_title),
                                 subtitle = stringResource(R.string.sett_minimalist_sub),
                                 iconRes = R.drawable.ic_tabler_minimize,
+                                categoryKey = "playback",
                                 checked = minimalistPlayer,
                                 onCheckedChange = { viewModel.setMinimalistPlayer(it) }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_bgplay_title),
                                 subtitle = stringResource(R.string.sett_bgplay_sub),
                                 iconRes = R.drawable.ic_tabler_player_play,
+                                categoryKey = "playback",
                                 checked = bgPlayEnabled,
                                 onCheckedChange = { on ->
                                     bgPlayEnabled = on
                                     vidmaxPrefs.edit().putBoolean("bg_play_enabled", on).apply()
                                 }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_autohide_title),
                                 subtitle = stringResource(R.string.sett_autohide_sub),
                                 iconRes = R.drawable.ic_tabler_dots_vertical,
+                                categoryKey = "playback",
                                 checked = autoHideControls,
                                 onCheckedChange = { on ->
                                     autoHideControls = on
@@ -884,14 +980,15 @@ fun SettingsScreen(
                                 title = stringResource(R.string.sett_engine_exo_title),
                                 subtitle = stringResource(R.string.sett_engine_exo_sub),
                                 iconRes = R.drawable.ic_tabler_settings,
+                                categoryKey = "playback",
                                 selected = currentEngine == PlayerEngine.EXO,
                                 onClick = { viewModel.setPlayerEngine(PlayerEngine.EXO) }
                             )
-                            SettingsGroupDivider()
                             SettingsRadioRow(
                                 title = stringResource(R.string.sett_engine_mpv_title),
                                 subtitle = stringResource(R.string.sett_engine_mpv_sub),
-                                iconRes = R.drawable.ic_tabler_settings,
+                                iconRes = R.drawable.ic_tabler_cpu,
+                                categoryKey = "playback",
                                 selected = currentEngine == PlayerEngine.MPV,
                                 onClick = { viewModel.setPlayerEngine(PlayerEngine.MPV) }
                             )
@@ -904,39 +1001,40 @@ fun SettingsScreen(
                                 title = stringResource(R.string.sett_speed_title),
                                 subtitle = stringResource(R.string.sett_speed_sub),
                                 iconRes = R.drawable.ic_tabler_gauge,
+                                categoryKey = "playback",
                                 checked = showSpeedButton,
                                 onCheckedChange = { on ->
                                     showSpeedButton = on
                                     vidmaxPrefs.edit().putBoolean("show_speed_button", on).apply()
                                 }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_loop_title),
                                 subtitle = stringResource(R.string.sett_loop_sub),
                                 iconRes = R.drawable.ic_tabler_repeat,
+                                categoryKey = "playback",
                                 checked = showLoopButton,
                                 onCheckedChange = { on ->
                                     showLoopButton = on
                                     vidmaxPrefs.edit().putBoolean("show_loop_button", on).apply()
                                 }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_zoom_title),
                                 subtitle = stringResource(R.string.sett_zoom_sub),
                                 iconRes = R.drawable.ic_tabler_aspect_ratio,
+                                categoryKey = "playback",
                                 checked = showZoomButtons,
                                 onCheckedChange = { on ->
                                     showZoomButtons = on
                                     vidmaxPrefs.edit().putBoolean("show_zoom_buttons", on).apply()
                                 }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_extra_title),
                                 subtitle = stringResource(R.string.sett_extra_sub),
                                 iconRes = R.drawable.ic_tabler_apps,
+                                categoryKey = "playback",
                                 checked = showExtraButtons,
                                 onCheckedChange = { on ->
                                     showExtraButtons = on
@@ -954,61 +1052,62 @@ fun SettingsScreen(
                                 title = stringResource(R.string.sett_gesture_brightness_title),
                                 subtitle = stringResource(R.string.sett_gesture_brightness_sub),
                                 iconRes = R.drawable.ic_tabler_brightness,
+                                categoryKey = "gestures",
                                 checked = brightnessGesture,
                                 onCheckedChange = { on ->
                                     brightnessGesture = on
                                     vidmaxPrefs.edit().putBoolean("gesture_brightness_enabled", on).apply()
                                 }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_gesture_volume_title),
                                 subtitle = stringResource(R.string.sett_gesture_volume_sub),
                                 iconRes = R.drawable.ic_tabler_volume,
+                                categoryKey = "gestures",
                                 checked = volumeGesture,
                                 onCheckedChange = { on ->
                                     volumeGesture = on
                                     vidmaxPrefs.edit().putBoolean("gesture_volume_enabled", on).apply()
                                 }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_pinch_title),
                                 subtitle = stringResource(R.string.sett_pinch_sub),
                                 iconRes = R.drawable.ic_tabler_zoom_in,
+                                categoryKey = "gestures",
                                 checked = pinchZoomEnabled,
                                 onCheckedChange = { on ->
                                     pinchZoomEnabled = on
                                     vidmaxPrefs.edit().putBoolean("pinch_zoom_enabled", on).apply()
                                 }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_hseek_title),
                                 subtitle = stringResource(R.string.sett_hseek_sub),
                                 iconRes = R.drawable.ic_tabler_player_skip_forward,
+                                categoryKey = "gestures",
                                 checked = horizontalSeekGesture,
                                 onCheckedChange = { on ->
                                     horizontalSeekGesture = on
                                     vidmaxPrefs.edit().putBoolean("gesture_horizontal_seek_enabled", on).apply()
                                 }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_dtap_indicator_title),
                                 subtitle = stringResource(R.string.sett_dtap_indicator_sub),
                                 iconRes = R.drawable.ic_tabler_aspect_ratio,
+                                categoryKey = "gestures",
                                 checked = showDoubleTapIndicator,
                                 onCheckedChange = { on ->
                                     showDoubleTapIndicator = on
                                     vidmaxPrefs.edit().putBoolean("show_double_tap_indicator", on).apply()
                                 }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupSegmented(
                                 title = stringResource(R.string.sett_dtap_seek_title),
                                 subtitle = stringResource(R.string.sett_dtap_seek_sub),
                                 iconRes = R.drawable.ic_tabler_hand_click,
+                                categoryKey = "gestures",
                                 options = listOf("10s", "30s", "60s"),
                                 selectedIndex = when (doubleTapSeekSeconds) {
                                     30 -> 1
@@ -1031,14 +1130,15 @@ fun SettingsScreen(
                                 title = stringResource(R.string.sett_volume_boost_title),
                                 subtitle = stringResource(R.string.sett_volume_boost_sub),
                                 iconRes = R.drawable.ic_tabler_volume,
+                                categoryKey = "audio",
                                 checked = audioBoost,
                                 onCheckedChange = { viewModel.setAudioBoost(it) }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_skipsilence_title),
                                 subtitle = stringResource(R.string.sett_skipsilence_sub),
                                 iconRes = R.drawable.ic_tabler_music,
+                                categoryKey = "audio",
                                 checked = skipSilence,
                                 onCheckedChange = { viewModel.setSkipSilence(it) }
                             )
@@ -1053,14 +1153,15 @@ fun SettingsScreen(
                                 title = stringResource(R.string.sett_music_title),
                                 subtitle = stringResource(R.string.sett_music_sub),
                                 iconRes = R.drawable.ic_tabler_music,
+                                categoryKey = "library",
                                 checked = musicPlayerEnabled,
                                 onCheckedChange = { viewModel.setMusicPlayerEnabled(it) }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupToggle(
                                 title = stringResource(R.string.sett_local_title),
                                 subtitle = stringResource(R.string.sett_local_sub),
                                 iconRes = R.drawable.ic_tabler_folder,
+                                categoryKey = "library",
                                 checked = localMode,
                                 onCheckedChange = { viewModel.setLocalMode(it) }
                             )
@@ -1069,48 +1170,67 @@ fun SettingsScreen(
                 }
 
                 "storage" -> SettingsPage {
+                    item { SettingsSectionHeader(stringResource(R.string.onboarding_section_permissions)) }
                     item {
                         SettingsGroupCard {
                             SettingsGroupItem(
-                                title = stringResource(R.string.sett_storage_all_title),
-                                subtitle = if (hasFullAccess)
-                                    stringResource(R.string.sett_storage_enabled_sub)
-                                else
-                                    stringResource(R.string.sett_storage_perm_sub),
-                                iconRes = R.drawable.ic_tabler_folder_open,
-                                trailing = {
-                                    if (hasFullAccess) {
-                                        Icon(
-                                            imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_check),
-                                            contentDescription = stringResource(R.string.sett_cd_storage_enabled),
-                                            modifier = Modifier.size(22.dp),
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    } else {
-                                        SettingsChevron()
-                                    }
-                                },
-                                onClick = {
-                                    if (!hasFullAccess) {
-                                        StorageAccess.openAllFilesAccessSettings(context)
-                                    } else {
-                                        fullAccessTick++
-                                        Toast.makeText(
-                                            context,
-                                            StorageAccess.statusText(context),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                }
+                                title = stringResource(R.string.perm_media_title),
+                                subtitle = stringResource(R.string.perm_media_desc),
+                                iconRes = R.drawable.ic_tabler_movie,
+                                categoryKey = "storage",
+                                trailing = { PermissionStatusPill(granted = hasMediaAccess) },
+                                onClick = { StorageAccess.openAppDetailsSettings(context) }
                             )
-                            if (!hasFullAccess) {
-                                SettingsGroupDivider()
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                 SettingsGroupItem(
-                                    title = stringResource(R.string.sett_storage_allow_title),
-                                    subtitle = stringResource(R.string.sett_storage_allow_sub),
-                                    iconRes = R.drawable.ic_tabler_folder,
-                                    trailing = { SettingsChevron() },
-                                    onClick = { StorageAccess.openAllFilesAccessSettings(context) }
+                                    title = stringResource(R.string.sett_storage_all_title),
+                                    subtitle = if (hasFullAccess) {
+                                        stringResource(R.string.sett_storage_enabled_sub)
+                                    } else {
+                                        stringResource(R.string.sett_storage_allow_sub)
+                                    },
+                                    iconRes = R.drawable.ic_tabler_folder_open,
+                                    categoryKey = "storage",
+                                    trailing = { PermissionStatusPill(granted = hasFullAccess) },
+                                    onClick = {
+                                        if (!hasFullAccess) {
+                                            StorageAccess.openAllFilesAccessSettings(context)
+                                        } else {
+                                            permTick++
+                                            Toast.makeText(
+                                                context,
+                                                StorageAccess.statusText(context),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                )
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                SettingsGroupItem(
+                                    title = stringResource(R.string.perm_notif_title),
+                                    subtitle = stringResource(R.string.perm_notif_desc),
+                                    iconRes = R.drawable.ic_tabler_bell,
+                                    categoryKey = "storage",
+                                    trailing = { PermissionStatusPill(granted = hasNotifAccess) },
+                                    onClick = {
+                                        if (hasNotifAccess) {
+                                            StorageAccess.openNotificationSettings(context)
+                                        } else {
+                                            val requestedBefore = vidmaxPrefs.getBoolean("notif_perm_requested", false)
+                                            val canAsk = settingsActivity?.let {
+                                                ActivityCompat.shouldShowRequestPermissionRationale(
+                                                    it, Manifest.permission.POST_NOTIFICATIONS
+                                                )
+                                            } ?: true
+                                            if (requestedBefore && !canAsk) {
+                                                StorageAccess.openNotificationSettings(context)
+                                            } else {
+                                                vidmaxPrefs.edit().putBoolean("notif_perm_requested", true).apply()
+                                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            }
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -1122,15 +1242,16 @@ fun SettingsScreen(
                                 title = stringResource(R.string.sett_export_title),
                                 subtitle = stringResource(R.string.sett_export_sub),
                                 iconRes = R.drawable.ic_tabler_share,
+                                categoryKey = "storage",
                                 trailing = { SettingsChevron() },
                                 enabled = !isBackingUp,
                                 onClick = { exportLauncher.launch("VidMax-settings-backup.json") }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupItem(
                                 title = stringResource(R.string.sett_import_title),
                                 subtitle = stringResource(R.string.sett_import_sub),
                                 iconRes = R.drawable.ic_tabler_folder_open,
+                                categoryKey = "storage",
                                 trailing = { SettingsChevron() },
                                 onClick = { importLauncher.launch(arrayOf("application/json")) }
                             )
@@ -1145,25 +1266,27 @@ fun SettingsScreen(
                                 title = stringResource(R.string.sett_update_notif_title),
                                 subtitle = stringResource(R.string.sett_update_notif_sub),
                                 iconRes = R.drawable.ic_tabler_bell,
+                                categoryKey = "updates",
                                 checked = updateNotifications,
                                 onCheckedChange = { on ->
                                     updateNotifications = on
                                     appPrefs.edit().putBoolean("update_notifications", on).apply()
                                 }
                             )
-                            SettingsGroupDivider()
                             SettingsGroupItem(
                                 title = stringResource(R.string.sett_check_updates_title),
-                                subtitle = if (isCheckingUpdate)
+                                subtitle = if (isCheckingUpdate) {
                                     stringResource(R.string.sett_checking_updates)
-                                else
-                                    installedVersion,
+                                } else {
+                                    installedVersion
+                                },
                                 iconRes = R.drawable.ic_tabler_brand_github,
+                                categoryKey = "updates",
                                 trailing = {
                                     if (isCheckingUpdate) {
                                         LoadingIndicator(
                                             modifier = Modifier.size(20.dp),
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = colors.primary
                                         )
                                     } else {
                                         SettingsChevron()
@@ -1177,10 +1300,76 @@ fun SettingsScreen(
 
                 "about" -> SettingsPage {
                     item {
+                        // Clean Material 3 App Identity Hero Card
+                        Surface(
+                            shape = RoundedCornerShape(28.dp),
+                            color = colors.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.app_logo),
+                                    contentDescription = "VidMax logo",
+                                    modifier = Modifier
+                                        .size(76.dp)
+                                        .clip(RoundedCornerShape(22.dp))
+                                )
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Text(
+                                    text = "VidMax",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = colors.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(colors.primaryContainer)
+                                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = "v${BuildConfig.VERSION_NAME}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.onPrimaryContainer
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(colors.secondaryContainer)
+                                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = "MIT License",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.onSecondaryContainer
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = stringResource(R.string.sett_about_license),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                    item {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 8.dp),
+                                .padding(top = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             SocialLinkButton(
@@ -1199,102 +1388,103 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.sett_about_license),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
                 }
             }
-
-            updateResult?.let { result ->
-                UpdateResultDialog(
-                    result = result,
-                    onDismiss = { updateResult = null },
-                    onOpenUrl = { url ->
-                        updateResult = null
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                        context.startActivity(intent)
-                    }
-                )
-            }
-
-            pendingDeleteFont?.let { fontId ->
-                AlertDialog(
-                    onDismissRequest = { pendingDeleteFont = null },
-                    title = { Text(text = stringResource(R.string.sett_remove_font_title)) },
-                    text = {
-                        Text(
-                            text = stringResource(
-                                R.string.sett_remove_font_msg,
-                                AppFonts.displayNameFor(fontId)
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            viewModel.deleteCustomFont(fontId)
-                            pendingDeleteFont = null
-                        }) {
-                            Text(
-                                text = stringResource(R.string.sett_remove_font_confirm),
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { pendingDeleteFont = null }) {
-                            Text(text = stringResource(R.string.sett_dialog_cancel))
-                        }
-                    }
-                )
-            }
-
-            if (showLanguageDialog) {
-                LanguageSelectionDialog(
-                    currentTag = appLocale,
-                    onSelect = { viewModel.setAppLocale(it) },
-                    onDismiss = { showLanguageDialog = false }
-                )
-            }
         }
+    }
+
+    updateResult?.let { result ->
+        UpdateResultDialog(
+            result = result,
+            onDismiss = { updateResult = null },
+            onOpenUrl = { url ->
+                updateResult = null
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                context.startActivity(intent)
+            }
+        )
+    }
+
+    pendingDeleteFont?.let { fontId ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteFont = null },
+            title = { Text(text = stringResource(R.string.sett_remove_font_title)) },
+            text = {
+                Text(
+                    text = stringResource(
+                        R.string.sett_remove_font_msg,
+                        AppFonts.displayNameFor(fontId)
+                    ),
+                    color = colors.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteCustomFont(fontId)
+                    pendingDeleteFont = null
+                }) {
+                    Text(
+                        text = stringResource(R.string.sett_remove_font_confirm),
+                        color = colors.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteFont = null }) {
+                    Text(text = stringResource(R.string.sett_dialog_cancel))
+                }
+            }
+        )
+    }
+
+    if (showLanguageDialog) {
+        LanguageSelectionDialog(
+            currentTag = appLocale,
+            onSelect = { viewModel.setAppLocale(it) },
+            onDismiss = { showLanguageDialog = false }
+        )
     }
 }
 
 // ── Page scaffold ─────────────────────────────────────────────────────────────
 
 @Composable
-private fun ColumnScope.SettingsPage(
+private fun SettingsPage(
     content: LazyListScope.() -> Unit
 ) {
-    LazyColumn(
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 1100.dp)
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            content = content
+        )
+    }
+}
+
+// ── Permission Status Pill ────────────────────────────────────────────────────
+
+@Composable
+private fun PermissionStatusPill(granted: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Box(
         modifier = Modifier
-            .align(Alignment.CenterHorizontally)
-            .fillMaxSize()
-            .widthIn(max = 1100.dp)
-            .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        content = content
-    )
+            .clip(CircleShape)
+            .background(if (granted) colors.primary.copy(alpha = 0.16f) else colors.errorContainer)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = stringResource(
+                if (granted) R.string.perm_badge_granted else R.string.perm_badge_off
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = if (granted) colors.primary else colors.onErrorContainer
+        )
+    }
 }
 
 // ── Theme Preview Card ────────────────────────────────────────────────────────
@@ -1324,7 +1514,7 @@ private fun AppThemePreviewItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(80.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .selectable(
                 selected = isSelected,
                 role = Role.RadioButton,
@@ -1335,13 +1525,13 @@ private fun AppThemePreviewItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(132.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(bgColor)
                 .border(
-                    width = if (isSelected) 2.dp else 1.dp,
+                    width = if (isSelected) 2.5.dp else 1.dp,
                     color = if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(16.dp)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(18.dp)
                 )
                 .padding(12.dp)
         ) {
@@ -1354,7 +1544,7 @@ private fun AppThemePreviewItem(
                     modifier = Modifier
                         .fillMaxWidth(0.85f)
                         .height(10.dp)
-                        .clip(RoundedCornerShape(50))
+                        .clip(CircleShape)
                         .background(surfaceColor)
                 )
                 Row(
@@ -1366,7 +1556,7 @@ private fun AppThemePreviewItem(
                         modifier = Modifier
                             .weight(1f)
                             .height(16.dp)
-                            .clip(RoundedCornerShape(50))
+                            .clip(CircleShape)
                             .background(primary)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -1381,7 +1571,7 @@ private fun AppThemePreviewItem(
                     modifier = Modifier
                         .fillMaxWidth(0.85f)
                         .height(10.dp)
-                        .clip(RoundedCornerShape(50))
+                        .clip(CircleShape)
                         .background(surfaceColor)
                 )
                 Box(
@@ -1395,8 +1585,8 @@ private fun AppThemePreviewItem(
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = theme.name,
-            fontSize = 12.sp,
-            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
             color = if (isSelected) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -1423,7 +1613,7 @@ private fun FontPreviewCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(104.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .selectable(
                 selected = isSelected,
                 role = Role.RadioButton,
@@ -1434,13 +1624,16 @@ private fun FontPreviewCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(92.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .clip(RoundedCornerShape(18.dp))
+                .background(
+                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                    else MaterialTheme.colorScheme.surfaceContainer
+                )
                 .border(
                     width = if (isSelected) 2.dp else 1.dp,
                     color = if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(16.dp)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(18.dp)
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1478,8 +1671,8 @@ private fun FontPreviewCard(
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = displayName,
-            fontSize = 12.sp,
-            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
             color = if (isSelected) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -1502,12 +1695,12 @@ private fun ImportFontCard(
             modifier = Modifier
                 .width(104.dp)
                 .height(92.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
                 .border(
                     width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(16.dp)
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(18.dp)
                 )
                 .clickable(enabled = !isBusy, role = Role.Button) { onClick() },
             contentAlignment = Alignment.Center
@@ -1540,8 +1733,7 @@ private fun ImportFontCard(
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = stringResource(R.string.sett_add_font),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Normal,
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1551,25 +1743,7 @@ private fun ImportFontCard(
     }
 }
 
-// ── Grouped rows ──────────────────────────────────────────────────────────────
-
-@Composable
-private fun SettingsNavRow(
-    title: String,
-    subtitle: String,
-    iconRes: Int,
-    highlightTerms: List<String> = emptyList(),
-    onClick: () -> Unit
-) {
-    SettingsGroupItem(
-        title = title,
-        subtitle = subtitle,
-        iconRes = iconRes,
-        trailing = { SettingsChevron() },
-        highlightTerms = highlightTerms,
-        onClick = onClick
-    )
-}
+// ── M3 Expressive Segmented Grouped Cards (24.dp outer, 6.dp inner, 2.dp gap) ─
 
 @Composable
 private fun SettingsGroupCard(
@@ -1578,36 +1752,48 @@ private fun SettingsGroupCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(24.dp)),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         content()
     }
 }
 
 @Composable
-private fun SettingsGroupDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = 72.dp, end = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+private fun SettingsNavRow(
+    title: String,
+    subtitle: String,
+    iconRes: Int,
+    categoryKey: String = "default",
+    highlightTerms: List<String> = emptyList(),
+    onClick: () -> Unit
+) {
+    SettingsGroupItem(
+        title = title,
+        subtitle = subtitle,
+        iconRes = iconRes,
+        categoryKey = categoryKey,
+        trailing = { SettingsChevron() },
+        highlightTerms = highlightTerms,
+        onClick = onClick
     )
 }
 
 @Composable
-private fun SettingsIcon(iconRes: Int) {
+private fun SettingsIcon(iconRes: Int, categoryKey: String = "default") {
+    val (bg, fg) = iconBadgeColors(categoryKey)
     Box(
         modifier = Modifier
             .size(40.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = ImageVector.vectorResource(iconRes),
             contentDescription = null,
-            modifier = Modifier.size(22.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
+            modifier = Modifier.size(21.dp),
+            tint = fg
         )
     }
 }
@@ -1618,7 +1804,7 @@ private fun SettingsChevron() {
         imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_chevron_right),
         contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(22.dp)
+        modifier = Modifier.size(20.dp)
     )
 }
 
@@ -1678,15 +1864,15 @@ private fun SettingsRowText(
     Column(modifier = modifier) {
         Text(
             text = titleText,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface
         )
         Text(
             text = subtitleText,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
+            lineHeight = 17.sp,
             modifier = Modifier.padding(top = 2.dp)
         )
     }
@@ -1697,6 +1883,7 @@ private fun SettingsGroupToggle(
     title: String,
     subtitle: String,
     iconRes: Int,
+    categoryKey: String = "default",
     checked: Boolean,
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
@@ -1704,7 +1891,9 @@ private fun SettingsGroupToggle(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 64.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .toggleable(
                 value = checked,
                 enabled = enabled,
@@ -1715,7 +1904,7 @@ private fun SettingsGroupToggle(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SettingsIcon(iconRes)
+        SettingsIcon(iconRes, categoryKey)
         Spacer(modifier = Modifier.width(16.dp))
         SettingsRowText(title, subtitle, Modifier.weight(1f))
         Spacer(modifier = Modifier.width(12.dp))
@@ -1723,11 +1912,21 @@ private fun SettingsGroupToggle(
             checked = checked,
             onCheckedChange = null,
             enabled = enabled,
+            thumbContent = if (checked) {
+                {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_check),
+                        contentDescription = null,
+                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                    )
+                }
+            } else null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                 checkedTrackColor = MaterialTheme.colorScheme.primary,
-                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                checkedIconColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
             )
         )
     }
@@ -1738,6 +1937,7 @@ private fun SettingsGroupItem(
     title: String,
     subtitle: String,
     iconRes: Int,
+    categoryKey: String = "default",
     trailing: @Composable () -> Unit,
     enabled: Boolean = true,
     highlightTerms: List<String> = emptyList(),
@@ -1746,7 +1946,9 @@ private fun SettingsGroupItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 64.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .then(
                 if (onClick != null && enabled) {
                     Modifier.clickable(role = Role.Button, onClick = onClick)
@@ -1758,7 +1960,7 @@ private fun SettingsGroupItem(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SettingsIcon(iconRes)
+        SettingsIcon(iconRes, categoryKey)
         Spacer(modifier = Modifier.width(16.dp))
         SettingsRowText(
             title = title,
@@ -1776,13 +1978,19 @@ private fun SettingsRadioRow(
     title: String,
     subtitle: String,
     iconRes: Int,
+    categoryKey: String = "default",
     selected: Boolean,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 64.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                else MaterialTheme.colorScheme.surfaceContainer
+            )
             .selectable(
                 selected = selected,
                 role = Role.RadioButton,
@@ -1791,7 +1999,7 @@ private fun SettingsRadioRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SettingsIcon(iconRes)
+        SettingsIcon(iconRes, categoryKey)
         Spacer(modifier = Modifier.width(16.dp))
         SettingsRowText(title, subtitle, Modifier.weight(1f))
         Spacer(modifier = Modifier.width(12.dp))
@@ -1811,6 +2019,7 @@ private fun SettingsGroupSegmented(
     title: String,
     subtitle: String,
     iconRes: Int,
+    categoryKey: String = "default",
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
@@ -1819,10 +2028,12 @@ private fun SettingsGroupSegmented(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SettingsIcon(iconRes)
+            SettingsIcon(iconRes, categoryKey)
             Spacer(modifier = Modifier.width(16.dp))
             SettingsRowText(title, subtitle, Modifier.weight(1f))
         }
@@ -1844,47 +2055,20 @@ private fun SettingsSegmentedControl(
     modifier: Modifier = Modifier,
     optionEnabled: (Int) -> Boolean = { true }
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-                shape = RoundedCornerShape(50)
-            )
-            .clip(RoundedCornerShape(50))
-            .selectableGroup()
-    ) {
+    SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
         options.forEachIndexed { index, option ->
             val isSelected = index == selectedIndex
             val isOptionEnabled = optionEnabled(index)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .background(
-                        if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                        else Color.Transparent
-                    )
-                    .selectable(
-                        selected = isSelected,
-                        enabled = isOptionEnabled,
-                        role = Role.RadioButton,
-                        onClick = { onSelect(index) }
-                    )
-                    .alpha(if (isOptionEnabled) 1f else 0.42f),
-                contentAlignment = Alignment.Center
+            SegmentedButton(
+                selected = isSelected,
+                onClick = { onSelect(index) },
+                enabled = isOptionEnabled,
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size)
             ) {
                 Text(
                     text = option,
-                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                    fontSize = 14.sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1898,73 +2082,63 @@ private fun SocialLinkButton(
     iconRes: Int,
     label: String,
     url: String,
-    context: android.content.Context,
+    context: Context,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(role = Role.Button) {
-                runCatching {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    context.startActivity(intent)
-                }
+    Surface(
+        onClick = {
+            runCatching {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                context.startActivity(intent)
             }
-            .padding(horizontal = 12.dp, vertical = 16.dp)
+        },
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier
     ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 18.dp)
         ) {
-            Icon(
-                imageVector = ImageVector.vectorResource(iconRes),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(24.dp)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = ImageVector.vectorResource(iconRes),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = label,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
-// ── Section header (playhead mark + quiet label) ──────────────────────────────
+// ── Section header ────────────────────────────────────────────────────────────
 
 @Composable
 private fun SettingsSectionHeader(title: String) {
-    Row(
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 4.dp, end = 4.dp, top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .height(12.dp)
-                .clip(RoundedCornerShape(50))
-                .background(MaterialTheme.colorScheme.primary)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = title,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 2.dp)
+    )
 }
