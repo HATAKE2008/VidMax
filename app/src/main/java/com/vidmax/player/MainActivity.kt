@@ -25,7 +25,7 @@ import com.vidmax.player.ui.permission.OnboardingSetupScreen
 import com.vidmax.player.ui.player.PlayerActivity
 import com.vidmax.player.ui.screen.MainScreen
 import com.vidmax.player.ui.theme.AppFonts
-import com.vidmax.player.ui.theme.JoyrideMotion
+import com.vidmax.player.ui.theme.VidMaxMotion
 import com.vidmax.player.ui.theme.VidMaxTheme
 import com.vidmax.player.utils.StorageAccess
 import com.vidmax.player.viewmodel.DarkMode
@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
       val permission by libraryViewModel.hasPermission.collectAsState()
 
       val darkMode by libraryViewModel.darkMode.collectAsState()
+      val amoledMode by libraryViewModel.amoledMode.collectAsState()
       val glassEffectEnabled by libraryViewModel.glassEffectEnabled.collectAsState()
 
       val appFontId by libraryViewModel.appFontId.collectAsState()
@@ -91,6 +92,7 @@ class MainActivity : AppCompatActivity() {
       VidMaxTheme(
           appTheme = currentTheme,
           useDarkTheme = useDarkTheme,
+          amoledMode = amoledMode,
           useGlassEffect = glassEffectEnabled,
           appFontFamily = appFontFamily
       ) {
@@ -103,7 +105,7 @@ class MainActivity : AppCompatActivity() {
 
         AnimatedContent(
             targetState = permission && onboardingCompleted,
-            transitionSpec = { JoyrideMotion.coverSlide(forward = targetState) },
+            transitionSpec = { VidMaxMotion.coverSlide(forward = targetState) },
             label = "onboardingToMain"
         ) { showMain ->
           if (showMain) {

@@ -4,6 +4,8 @@
     <!-- Settings screen -->
     <string name="sett_title">সেটিংস</string>
     <string name="sett_header_appearance">চেহারা ও থিম</string>
+    <string name="sett_amoled_title">অ্যামোলেড ব্ল্যাক মোড</string>
+    <string name="sett_amoled_sub">OLED-এ ব্যাটারি বাঁচাতে খাঁটি কালো পটভূমি</string>
     <string name="sett_ui_style_title">ইন্টারফেস স্টাইল</string>
     <string name="sett_ui_style_glass">লিকুইড গ্লাস</string>
     <string name="sett_ui_style_normal">নরমাল</string>

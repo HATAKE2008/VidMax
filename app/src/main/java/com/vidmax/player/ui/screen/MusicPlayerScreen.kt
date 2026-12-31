@@ -155,8 +155,8 @@ import com.vidmax.player.R
 import com.vidmax.player.data.model.AudioItem
 import com.vidmax.player.ui.components.ArtworkVisualTheme
 import com.vidmax.player.ui.components.rememberOfflineArtworkVisualTheme
-import com.vidmax.player.ui.theme.JoyrideMotion
-import com.vidmax.player.ui.theme.joyridePressScale
+import com.vidmax.player.ui.theme.VidMaxMotion
+import com.vidmax.player.ui.theme.vidmaxPressScale
 import com.vidmax.player.utils.OfflineArtworkManager
 import com.vidmax.player.viewmodel.AudioEqState
 import com.vidmax.player.viewmodel.LibraryViewModel
@@ -892,7 +892,7 @@ fun DefaultPlayerUI(
       AnimatedContent(
           targetState = activeStage,
           transitionSpec = {
-            JoyrideMotion.tabGlide(forward = targetState.ordinal >= initialState.ordinal)
+            VidMaxMotion.tabGlide(forward = targetState.ordinal >= initialState.ordinal)
           },
           modifier = Modifier
               .weight(1f)
@@ -1773,7 +1773,7 @@ private fun OfflinePlayerStageView(
           ),
           modifier = Modifier
               .size(54.dp)
-              .joyridePressScale(interactionSource = prevInteraction, pressedScale = 0.92f)
+              .vidmaxPressScale(interactionSource = prevInteraction, pressedScale = 0.92f)
       ) {
         Icon(
             imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_player_skip_back),
@@ -1782,7 +1782,7 @@ private fun OfflinePlayerStageView(
         )
       }
 
-      // Morphing Hero Play / Pause button (circle when paused -> squircle when playing) + Joyride press overshoot
+      // Morphing Hero Play / Pause button (circle when paused -> squircle when playing) + tactile press overshoot
       val heroInteraction = remember { MutableInteractionSource() }
       val heroRadius by animateDpAsState(
           targetValue = if (isPlaying) 22.dp else 36.dp,
@@ -1803,11 +1803,11 @@ private fun OfflinePlayerStageView(
           shadowElevation = 8.dp,
           modifier = Modifier
               .size(72.dp)
-              .joyridePressScale(interactionSource = heroInteraction, pressedScale = 0.94f, pressedAlpha = 0.94f)
+              .vidmaxPressScale(interactionSource = heroInteraction, pressedScale = 0.94f, pressedAlpha = 0.94f)
               .scale(heroScale)
       ) {
         Box(contentAlignment = Alignment.Center) {
-          Crossfade(targetState = isPlaying, animationSpec = tween(180, easing = JoyrideMotion.GlideEasing), label = "playIcon") { playing ->
+          Crossfade(targetState = isPlaying, animationSpec = tween(180, easing = VidMaxMotion.GlideEasing), label = "playIcon") { playing ->
             Icon(
                 painter = painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
                 contentDescription = "Play/Pause",
@@ -1828,7 +1828,7 @@ private fun OfflinePlayerStageView(
           ),
           modifier = Modifier
               .size(54.dp)
-              .joyridePressScale(interactionSource = nextInteraction, pressedScale = 0.92f)
+              .vidmaxPressScale(interactionSource = nextInteraction, pressedScale = 0.92f)
       ) {
         Icon(
             imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_player_skip_forward),

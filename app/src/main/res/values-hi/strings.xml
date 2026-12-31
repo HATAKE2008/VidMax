@@ -18,12 +18,9 @@
     <!-- Theme -->
     <string name="theme_title">थीम</string>
     <string name="theme_appearance">रूप</string>
+    <string name="theme_amoled_black">AMOLED ब्लैक</string>
     <string name="theme_color_theme">कलर थीम</string>
-    <string name="theme_joyride">Joyride</string>
-    <string name="theme_joyride_sub">इलेक्ट्रिक ब्लू एक्सेंट के साथ प्योर डार्क और स्टूडियो लाइट</string>
     <string name="theme_dynamic">डायनामिक</string>
-    <string name="theme_dynamic_sub">आपके वॉलपेपर से अपने आप रंग अपनाता है</string>
-    <string name="theme_dynamic_unsupported">Android 12 या नया वर्ज़न आवश्यक है</string>
     <string name="dark_mode_dark">डार्क</string>
     <string name="dark_mode_light">लाइट</string>
     <string name="dark_mode_system">सिस्टम</string>

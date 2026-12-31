@@ -65,8 +65,8 @@ import com.vidmax.player.ui.screen.tools.StorageCleanerToolScreen
 import com.vidmax.player.ui.screen.tools.VideoMuteToolScreen
 import com.vidmax.player.ui.screen.tools.VideoToMp3ToolScreen
 import com.vidmax.player.ui.screen.tools.VideoTrimmerToolScreen
-import com.vidmax.player.ui.theme.JoyrideMotion
-import com.vidmax.player.ui.theme.joyrideBounceClickable
+import com.vidmax.player.ui.theme.VidMaxMotion
+import com.vidmax.player.ui.theme.vidmaxBounceClickable
 import com.vidmax.player.viewmodel.LibraryViewModel
 
 sealed class ToolLaunchRequest {
@@ -160,7 +160,7 @@ fun ToolsScreen(
 
     AnimatedContent(
         targetState = activeTool,
-        transitionSpec = { JoyrideMotion.coverSlide(forward = targetState != null) },
+        transitionSpec = { VidMaxMotion.coverSlide(forward = targetState != null) },
         label = "toolsRouteTransition"
     ) { route ->
         when (route) {
@@ -386,7 +386,7 @@ private fun TransferActionCard(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
                 shape = RoundedCornerShape(22.dp)
             )
-            .joyrideBounceClickable(role = Role.Button, pressedScale = 0.96f, onClick = onClick)
+            .vidmaxBounceClickable(role = Role.Button, pressedScale = 0.96f, onClick = onClick)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -504,7 +504,7 @@ private fun ToolRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
-            .joyrideBounceClickable(role = Role.Button, pressedScale = 0.98f, onClick = onClick)
+            .vidmaxBounceClickable(role = Role.Button, pressedScale = 0.98f, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

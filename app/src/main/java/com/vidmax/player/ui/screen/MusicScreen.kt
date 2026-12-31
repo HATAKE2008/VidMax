@@ -123,9 +123,9 @@ import com.vidmax.player.ui.components.glassSurfaceBackdrop
 import com.vidmax.player.ui.components.rememberGlassBackdrop
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import com.vidmax.player.ui.theme.JoyrideMotion
-import com.vidmax.player.ui.theme.joyrideBounceClickable
-import com.vidmax.player.ui.theme.joyrideCombinedBounceClickable
+import com.vidmax.player.ui.theme.VidMaxMotion
+import com.vidmax.player.ui.theme.vidmaxBounceClickable
+import com.vidmax.player.ui.theme.vidmaxCombinedBounceClickable
 import com.vidmax.player.utils.OfflineArtworkManager
 import com.vidmax.player.viewmodel.LibraryViewModel
 import java.io.File
@@ -724,12 +724,12 @@ fun MusicScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .animateItem(
-                            fadeInSpec = tween(200, easing = JoyrideMotion.GlideEasing),
-                            placementSpec = JoyrideMotion.ItemPlacementSpring
+                            fadeInSpec = tween(200, easing = VidMaxMotion.GlideEasing),
+                            placementSpec = VidMaxMotion.ItemPlacementSpring
                         )
                         .clip(RoundedCornerShape(14.dp))
                         .background(colors.surfaceVariant.copy(alpha = 0.35f))
-                        .joyrideBounceClickable(pressedScale = 0.975f) { activeAlbumName = albumName }
+                        .vidmaxBounceClickable(pressedScale = 0.975f) { activeAlbumName = albumName }
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                   AlbumThumbnail(
@@ -767,12 +767,12 @@ fun MusicScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .animateItem(
-                            fadeInSpec = tween(200, easing = JoyrideMotion.GlideEasing),
-                            placementSpec = JoyrideMotion.ItemPlacementSpring
+                            fadeInSpec = tween(200, easing = VidMaxMotion.GlideEasing),
+                            placementSpec = VidMaxMotion.ItemPlacementSpring
                         )
                         .clip(RoundedCornerShape(14.dp))
                         .background(colors.surfaceVariant.copy(alpha = 0.35f))
-                        .joyrideBounceClickable(pressedScale = 0.975f) { activeFolderPath = folderPath }
+                        .vidmaxBounceClickable(pressedScale = 0.975f) { activeFolderPath = folderPath }
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                   if (firstSong != null) {
@@ -1433,11 +1433,11 @@ fun AudioCard(
         isPlayingNow -> colors.primary.copy(alpha = 0.08f)
         else -> Color.Transparent
       },
-      animationSpec = JoyrideMotion.ColorGlideSpec,
+      animationSpec = VidMaxMotion.ColorGlideSpec,
       label = "audioCardBg")
   val borderColor by animateColorAsState(
       targetValue = if (isSelected || isPlayingNow) colors.primary.copy(alpha = 0.55f) else Color.Transparent,
-      animationSpec = JoyrideMotion.ColorGlideSpec,
+      animationSpec = VidMaxMotion.ColorGlideSpec,
       label = "audioCardBorder")
 
   Row(
@@ -1446,7 +1446,7 @@ fun AudioCard(
           .clip(RoundedCornerShape(14.dp))
           .background(backgroundColor)
           .border(width = 1.dp, color = borderColor, shape = RoundedCornerShape(14.dp))
-          .joyrideCombinedBounceClickable(onClick = onClick, onLongClick = onLongClick)
+          .vidmaxCombinedBounceClickable(onClick = onClick, onLongClick = onLongClick)
           .padding(start = 8.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
       verticalAlignment = Alignment.CenterVertically) {
     Box(
@@ -1561,12 +1561,12 @@ fun AudioCard(
 }
 
 /**
- * GPU-only organic harmonic wave bars inspired by Joyride's VoiceBars.kt
+ * GPU-only organic harmonic wave bars
  * (uses graphicsLayer scaleY anchored at bottom — zero layout passes per frame).
  */
 @Composable
 fun PlayingEqualizerAnim() {
-  val transition = rememberInfiniteTransition(label = "joyride_voice_bars")
+  val transition = rememberInfiniteTransition(label = "vidmax_voice_bars")
   val phase by transition.animateFloat(
       initialValue = 0f,
       targetValue = 1f,

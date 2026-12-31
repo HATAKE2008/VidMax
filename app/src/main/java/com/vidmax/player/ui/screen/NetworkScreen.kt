@@ -62,7 +62,7 @@ import com.vidmax.player.ui.components.RecentStreamLinkRow
 import com.vidmax.player.ui.components.StreamLinkSection
 import com.vidmax.player.ui.components.glassBackdropSource
 import com.vidmax.player.ui.components.rememberGlassBackdrop
-import com.vidmax.player.ui.theme.JoyrideMotion
+import com.vidmax.player.ui.theme.VidMaxMotion
 import com.vidmax.player.viewmodel.LibraryViewModel
 import com.vidmax.player.viewmodel.NetworkViewModel
 import kotlinx.coroutines.launch
@@ -121,7 +121,7 @@ fun NetworkScreen(libraryViewModel: LibraryViewModel) {
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         AnimatedContent(
             targetState = currentConnection,
-            transitionSpec = { JoyrideMotion.coverSlide(forward = targetState != null) },
+            transitionSpec = { VidMaxMotion.coverSlide(forward = targetState != null) },
             contentKey = { it?.id },
             label = "networkContent"
         ) { conn ->
@@ -156,8 +156,8 @@ fun NetworkScreen(libraryViewModel: LibraryViewModel) {
 
         AnimatedVisibility(
             visible = isNetworkSearchOpen,
-            enter = JoyrideMotion.horizontalOverlayEnter(),
-            exit = JoyrideMotion.horizontalOverlayExit(),
+            enter = VidMaxMotion.horizontalOverlayEnter(),
+            exit = VidMaxMotion.horizontalOverlayExit(),
             modifier = Modifier.fillMaxSize()
         ) {
             SearchScreen(

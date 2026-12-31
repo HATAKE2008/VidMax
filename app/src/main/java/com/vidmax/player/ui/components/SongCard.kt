@@ -37,11 +37,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vidmax.player.data.model.SongItem
-import com.vidmax.player.ui.theme.joyridePressScale
+import com.vidmax.player.ui.theme.vidmaxPressScale
 
 /**
  * Polished horizontal song card — square 14dp-rounded artwork with a shimmer
- * placeholder that fades into the real art, GPU Joyride press overshoot and a
+ * placeholder that fades into the real art, GPU tactile press overshoot and a
  * two-line title+artist layout.
  */
 @Composable
@@ -56,7 +56,7 @@ fun SongCard(
     Column(
         modifier = modifier
             .width(cardWidth)
-            .joyridePressScale(
+            .vidmaxPressScale(
                 interactionSource = interactionSource,
                 pressedScale = 0.96f,
                 pressedAlpha = 0.92f,

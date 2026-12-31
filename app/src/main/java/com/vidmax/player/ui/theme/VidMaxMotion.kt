@@ -47,15 +47,15 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Shared motion tokens and GPU-accelerated interaction helpers adapted from
- * fundotinc/joyride (glide curve, smoothstep, 80ms press / overshoot release,
- * cover slides, critically damped springs, and dual-harmonic idle sway).
+ * Shared VidMax smooth motion tokens and GPU-accelerated interaction helpers
+ * (glide curve, smoothstep, 80ms press / overshoot release, cover slides,
+ * critically damped springs, and dual-harmonic idle sway).
  */
-object JoyrideMotion {
-    /** From SkydivePointer.kt: PathInterpolator(.2f, 0f, .15f, 1f). */
+object VidMaxMotion {
+    /** Smooth expressive deceleration curve: cubic-bezier(0.20, 0, 0.15, 1). */
     val GlideEasing: Easing = CubicBezierEasing(0.20f, 0f, 0.15f, 1f)
 
-    /** From UnwrapMotion.java & CursorIdle.kt: smoothstep cubic easing. */
+    /** Smoothstep cubic easing for organic continuous oscillations. */
     val SmoothstepEasing: Easing = Easing { x ->
         val t = x.coerceIn(0f, 1f)
         t * t * (3f - 2f * t)
@@ -69,25 +69,16 @@ object JoyrideMotion {
 
     val PressDownFloatSpec = tween<Float>(PRESS_DOWN_MS, easing = LinearOutSlowInEasing)
 
-    /** Matches Joyride's OvershootInterpolator release (~200-240ms lively settle). */
+    /** Lively overshoot spring release (~200-240ms settle). */
     val OvershootReleaseFloatSpec = spring<Float>(dampingRatio = 0.58f, stiffness = 440f)
 
-    /** Critically damped spring matching Joyride VoiceBars.kt. */
+    /** Critically damped spring for smooth UI settles with no bounce. */
     val SmoothFloatSpring = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 360f)
 
     val SpatialOffsetSpring = spring<IntOffset>(dampingRatio = 0.86f, stiffness = 360f)
     val ItemPlacementSpring = spring<IntOffset>(dampingRatio = 0.85f, stiffness = 400f)
 
     val ColorGlideSpec = tween<Color>(260, easing = GlideEasing)
-
-    /** Exact radial wash stops from Joyride's joy_wash.xml. */
-    val WashColors = listOf(
-        Color(0xFF8BEFFF),
-        Color(0xFF37ABFF),
-        Color(0xFF206DF3),
-        Color(0xFF163DAF),
-        Color(0xFF102578),
-    )
 
     fun coverSlide(forward: Boolean): ContentTransform = if (forward) {
         (slideInHorizontally(tween(PAGE_SLIDE_MS, easing = GlideEasing)) { it / 3 } +
@@ -152,11 +143,11 @@ object JoyrideMotion {
 }
 
 /**
- * GPU-only tactile press scale & alpha matching Joyride's SetupViews pill/button physics
- * (80ms press down, overshoot spring release). Zero layout passes.
+ * GPU-only tactile press scale & alpha physics (80ms press down, overshoot spring release).
+ * Zero layout passes per frame.
  */
 @Composable
-fun Modifier.joyridePressScale(
+fun Modifier.vidmaxPressScale(
     interactionSource: InteractionSource,
     pressedScale: Float = 0.965f,
     pressedAlpha: Float = 0.90f,
@@ -165,13 +156,13 @@ fun Modifier.joyridePressScale(
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (enabled && isPressed) pressedScale else 1f,
-        animationSpec = if (isPressed) JoyrideMotion.PressDownFloatSpec else JoyrideMotion.OvershootReleaseFloatSpec,
-        label = "joyrideScale",
+        animationSpec = if (isPressed) VidMaxMotion.PressDownFloatSpec else VidMaxMotion.OvershootReleaseFloatSpec,
+        label = "vidmaxScale",
     )
     val alpha by animateFloatAsState(
         targetValue = if (enabled && isPressed) pressedAlpha else 1f,
-        animationSpec = if (isPressed) JoyrideMotion.PressDownFloatSpec else tween(180, easing = JoyrideMotion.GlideEasing),
-        label = "joyrideAlpha",
+        animationSpec = if (isPressed) VidMaxMotion.PressDownFloatSpec else tween(180, easing = VidMaxMotion.GlideEasing),
+        label = "vidmaxAlpha",
     )
     return this.graphicsLayer {
         scaleX = scale
@@ -180,7 +171,7 @@ fun Modifier.joyridePressScale(
     }
 }
 
-fun Modifier.joyrideBounceClickable(
+fun Modifier.vidmaxBounceClickable(
     enabled: Boolean = true,
     role: Role? = Role.Button,
     pressedScale: Float = 0.965f,
@@ -190,7 +181,7 @@ fun Modifier.joyrideBounceClickable(
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     this
-        .joyridePressScale(
+        .vidmaxPressScale(
             interactionSource = interactionSource,
             pressedScale = pressedScale,
             pressedAlpha = pressedAlpha,
@@ -206,7 +197,7 @@ fun Modifier.joyrideBounceClickable(
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-fun Modifier.joyrideCombinedBounceClickable(
+fun Modifier.vidmaxCombinedBounceClickable(
     enabled: Boolean = true,
     pressedScale: Float = 0.97f,
     pressedAlpha: Float = 0.92f,
@@ -215,7 +206,7 @@ fun Modifier.joyrideCombinedBounceClickable(
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     this
-        .joyridePressScale(
+        .vidmaxPressScale(
             interactionSource = interactionSource,
             pressedScale = pressedScale,
             pressedAlpha = pressedAlpha,
@@ -231,23 +222,23 @@ fun Modifier.joyrideCombinedBounceClickable(
 }
 
 /**
- * Dual-harmonic idle sway angle from Joyride's CursorIdle.kt:
+ * Dual-harmonic idle sway angle:
  * angle(t) = -3.5 * sin(2πt) - 0.75 * sin(4πt) degrees over 4800ms.
  */
 @Composable
-fun rememberJoyrideIdleRockAngle(enabled: Boolean = true): State<Float> {
+fun rememberVidMaxIdleRockAngle(enabled: Boolean = true): State<Float> {
     if (!enabled) {
         return remember { mutableFloatStateOf(0f) }
     }
-    val transition = rememberInfiniteTransition(label = "joyrideIdleRock")
+    val transition = rememberInfiniteTransition(label = "vidmaxIdleRock")
     val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(JoyrideMotion.IDLE_ROCK_PERIOD_MS, easing = LinearEasing),
+            animation = tween(VidMaxMotion.IDLE_ROCK_PERIOD_MS, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
-        label = "joyrideIdlePhase",
+        label = "vidmaxIdlePhase",
     )
     return remember {
         derivedStateOf {

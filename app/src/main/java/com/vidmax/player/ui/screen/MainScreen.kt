@@ -66,8 +66,8 @@ import com.vidmax.player.ui.components.GlassBackdropState
 import com.vidmax.player.ui.components.UpdateResultDialog
 import com.vidmax.player.ui.components.glassBackdropSource
 import com.vidmax.player.ui.components.rememberGlassBackdrop
-import com.vidmax.player.ui.theme.JoyrideMotion
-import com.vidmax.player.ui.theme.joyridePressScale
+import com.vidmax.player.ui.theme.VidMaxMotion
+import com.vidmax.player.ui.theme.vidmaxPressScale
 import com.vidmax.player.utils.UpdateChecker
 import com.vidmax.player.viewmodel.LibraryViewModel
 import com.vidmax.player.viewmodel.MusicHomeViewModel
@@ -244,13 +244,13 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
                     .padding(paddingValues)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // 🌟 Joyride directional glide page transition
+                    // 🌟 Directional glide page transition
                     AnimatedContent(
                         targetState = selectedScreen,
                         transitionSpec = {
                             val fromIdx = visibleNavItems.indexOfFirst { it.label == initialState }
                             val toIdx = visibleNavItems.indexOfFirst { it.label == targetState }
-                            JoyrideMotion.tabGlide(forward = toIdx >= fromIdx)
+                            VidMaxMotion.tabGlide(forward = toIdx >= fromIdx)
                         },
                         label = "pageTransition"
                     ) { screen ->
@@ -305,8 +305,8 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
 
                     androidx.compose.animation.AnimatedVisibility(
                         visible = openedPlaylistTitle.isNotEmpty(),
-                        enter = JoyrideMotion.horizontalOverlayEnter(),
-                        exit = JoyrideMotion.horizontalOverlayExit(),
+                        enter = VidMaxMotion.horizontalOverlayEnter(),
+                        exit = VidMaxMotion.horizontalOverlayExit(),
                         modifier = Modifier.fillMaxSize().zIndex(2f)
                     ) {
                         PlaylistScreen(
@@ -330,9 +330,9 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
             val miniDensity = LocalDensity.current
             AnimatedVisibility(
                 visible = showMusicRecentBar && !isScrollingDown.value,
-                enter = slideInVertically(JoyrideMotion.SpatialOffsetSpring) { it } +
-                    fadeIn(tween(180, easing = JoyrideMotion.GlideEasing)),
-                exit = slideOutVertically(tween(220, easing = JoyrideMotion.GlideEasing)) { it } +
+                enter = slideInVertically(VidMaxMotion.SpatialOffsetSpring) { it } +
+                    fadeIn(tween(180, easing = VidMaxMotion.GlideEasing)),
+                exit = slideOutVertically(tween(220, easing = VidMaxMotion.GlideEasing)) { it } +
                     fadeOut(tween(160))
             ) {
                 val miniPlayerContent: @Composable BoxScope.() -> Unit = {
@@ -546,8 +546,8 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
         // SETTINGS OVERLAY
         AnimatedVisibility(
             visible = isSettingsOpen,
-            enter = JoyrideMotion.horizontalOverlayEnter(),
-            exit = JoyrideMotion.horizontalOverlayExit(),
+            enter = VidMaxMotion.horizontalOverlayEnter(),
+            exit = VidMaxMotion.horizontalOverlayExit(),
             modifier = Modifier.fillMaxSize().zIndex(5f)
         ) {
             Box(modifier = Modifier.fillMaxSize().clickable(enabled = false) {}) {
@@ -561,8 +561,8 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
         // OFFLINE MUSIC PLAYER OVERLAY
         AnimatedVisibility(
             visible = isMusicPlayerOpen,
-            enter = JoyrideMotion.sheetEnter(),
-            exit = JoyrideMotion.sheetExit(),
+            enter = VidMaxMotion.sheetEnter(),
+            exit = VidMaxMotion.sheetExit(),
             modifier = Modifier.fillMaxSize().zIndex(10f)
         ) {
             Box(modifier = Modifier.fillMaxSize().clickable(enabled = false) {}) {
@@ -576,8 +576,8 @@ fun MainScreen(viewModel: LibraryViewModel, onVideoClick: (List<VideoItem>, Int)
         // DEDICATED ONLINE MUSIC PLAYER OVERLAY
         AnimatedVisibility(
             visible = isOnlinePlayerOpen,
-            enter = JoyrideMotion.sheetEnter(),
-            exit = JoyrideMotion.sheetExit(),
+            enter = VidMaxMotion.sheetEnter(),
+            exit = VidMaxMotion.sheetExit(),
             modifier = Modifier.fillMaxSize().zIndex(11f)
         ) {
             Box(modifier = Modifier.fillMaxSize().clickable(enabled = false) {}) {
@@ -680,7 +680,7 @@ private fun UnifiedFloatingNavBar(
                     val isSelected = index == selectedIndex
                     val tint by animateColorAsState(
                         targetValue = if (isSelected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                        animationSpec = JoyrideMotion.ColorGlideSpec,
+                        animationSpec = VidMaxMotion.ColorGlideSpec,
                         label = "normalNavTint"
                     )
                     val iconRes = navIconFor(item.label)
@@ -690,7 +690,7 @@ private fun UnifiedFloatingNavBar(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .joyridePressScale(
+                            .vidmaxPressScale(
                                 interactionSource = tabInteraction,
                                 pressedScale = 0.94f,
                                 pressedAlpha = 0.88f

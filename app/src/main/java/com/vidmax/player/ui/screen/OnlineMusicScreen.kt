@@ -153,7 +153,7 @@ import com.vidmax.player.ui.components.GlassTopScrim
 import com.vidmax.player.ui.components.glassBackdropSource
 import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.ui.components.shimmer
-import com.vidmax.player.ui.theme.JoyrideMotion
+import com.vidmax.player.ui.theme.VidMaxMotion
 import com.vidmax.player.viewmodel.LibraryViewModel
 import com.vidmax.player.viewmodel.MusicHomeUiState
 import com.vidmax.player.viewmodel.MusicHomeViewModel
@@ -565,7 +565,7 @@ fun OnlineMusicScreen(
         ) {
             AnimatedContent(
                 targetState = isSearchMode,
-                transitionSpec = { JoyrideMotion.scaleFade() },
+                transitionSpec = { VidMaxMotion.scaleFade() },
                 label = "onlineSearchCrossfade",
             ) { showSearch ->
                 if (showSearch) {
@@ -632,7 +632,7 @@ fun OnlineMusicScreen(
             ) {
                 AnimatedContent(
                     targetState = isSearchMode,
-                    transitionSpec = { JoyrideMotion.scaleFade() },
+                    transitionSpec = { VidMaxMotion.scaleFade() },
                     label = "headerToggle",
                 ) { showSearchBar ->
                     if (showSearchBar) {

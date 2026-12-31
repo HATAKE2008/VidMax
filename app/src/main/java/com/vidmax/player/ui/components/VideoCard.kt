@@ -24,8 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vidmax.player.R
 import com.vidmax.player.data.model.VideoItem
-import com.vidmax.player.ui.theme.JoyrideMotion
-import com.vidmax.player.ui.theme.joyrideCombinedBounceClickable
+import com.vidmax.player.ui.theme.VidMaxMotion
+import com.vidmax.player.ui.theme.vidmaxCombinedBounceClickable
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -43,7 +43,7 @@ fun VideoCard(
   val backgroundColor by animateColorAsState(
       targetValue = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
       else MaterialTheme.colorScheme.surfaceVariant,
-      animationSpec = JoyrideMotion.ColorGlideSpec,
+      animationSpec = VidMaxMotion.ColorGlideSpec,
       label = "videoCardBg"
   )
 
@@ -53,7 +53,7 @@ fun VideoCard(
               .fillMaxWidth()
               .clip(RoundedCornerShape(10.dp))
               .background(backgroundColor)
-              .joyrideCombinedBounceClickable(onClick = onClick, onLongClick = onLongClick)
+              .vidmaxCombinedBounceClickable(onClick = onClick, onLongClick = onLongClick)
               .padding(10.dp),
       verticalAlignment = Alignment.CenterVertically) {
         Box(

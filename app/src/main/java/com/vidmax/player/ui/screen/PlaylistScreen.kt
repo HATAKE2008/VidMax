@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vidmax.player.R
 import com.vidmax.player.data.model.AudioItem
-import com.vidmax.player.ui.theme.JoyrideMotion
+import com.vidmax.player.ui.theme.VidMaxMotion
 import com.vidmax.player.viewmodel.LibraryViewModel
 
 @Composable
@@ -84,8 +84,8 @@ fun PlaylistScreen(
 
                   Box(
                       modifier = Modifier.animateItem(
-                          fadeInSpec = tween(200, easing = JoyrideMotion.GlideEasing),
-                          placementSpec = JoyrideMotion.ItemPlacementSpring
+                          fadeInSpec = tween(200, easing = VidMaxMotion.GlideEasing),
+                          placementSpec = VidMaxMotion.ItemPlacementSpring
                       )
                   ) {
                     AudioCard(

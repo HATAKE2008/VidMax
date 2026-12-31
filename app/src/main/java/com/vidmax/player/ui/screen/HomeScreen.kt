@@ -123,9 +123,9 @@ import com.vidmax.player.ui.components.glassSurfaceBackdrop
 import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.ui.screen.tools.VaultQuickHideHost
 import com.vidmax.player.ui.selection.VideoSelection
-import com.vidmax.player.ui.theme.JoyrideMotion
-import com.vidmax.player.ui.theme.joyrideBounceClickable
-import com.vidmax.player.ui.theme.joyrideCombinedBounceClickable
+import com.vidmax.player.ui.theme.VidMaxMotion
+import com.vidmax.player.ui.theme.vidmaxBounceClickable
+import com.vidmax.player.ui.theme.vidmaxCombinedBounceClickable
 import com.vidmax.player.viewmodel.LibraryViewModel
 import com.vidmax.player.viewmodel.RenameConsentRequiredException
 import com.vidmax.player.viewmodel.SortOrder
@@ -721,7 +721,7 @@ fun HomeScreen(
             AnimatedContent(
                 targetState = currentContentMode,
                 transitionSpec = {
-                  JoyrideMotion.tabGlide(forward = targetState.ordinal >= initialState.ordinal)
+                  VidMaxMotion.tabGlide(forward = targetState.ordinal >= initialState.ordinal)
                 },
                 label = "homeContentAnim") { mode ->
                   when (mode) {
@@ -744,7 +744,7 @@ fun HomeScreen(
                         } else {
                       AnimatedContent(
                           targetState = currentViewStyle,
-                          transitionSpec = { JoyrideMotion.scaleFade() },
+                          transitionSpec = { VidMaxMotion.scaleFade() },
                           modifier = Modifier.fillMaxSize(),
                           label = "videoViewAnim") { style ->
                             when (style) {
@@ -779,8 +779,8 @@ fun HomeScreen(
                                         }
                                         Box(
                                             modifier = Modifier.animateItem(
-                                                fadeInSpec = tween(220, easing = JoyrideMotion.GlideEasing),
-                                                placementSpec = JoyrideMotion.ItemPlacementSpring
+                                                fadeInSpec = tween(220, easing = VidMaxMotion.GlideEasing),
+                                                placementSpec = VidMaxMotion.ItemPlacementSpring
                                             )
                                         ) {
                                           PremiumVideoListCard(
@@ -949,7 +949,7 @@ fun HomeScreen(
                           } else {
                           AnimatedContent(
                               targetState = currentViewStyle,
-                              transitionSpec = { JoyrideMotion.scaleFade() },
+                              transitionSpec = { VidMaxMotion.scaleFade() },
                               label = "folderVideoViewAnim") { style ->
                                 when (style) {
                                   HomeViewStyle.LIST -> {
@@ -1101,7 +1101,7 @@ fun HomeScreen(
                       } else {
                         AnimatedContent(
                             targetState = currentViewStyle,
-                            transitionSpec = { JoyrideMotion.scaleFade() },
+                            transitionSpec = { VidMaxMotion.scaleFade() },
                             label = "folderViewAnim") { style ->
                               when (style) {
                                 HomeViewStyle.LIST -> {
@@ -1113,8 +1113,8 @@ fun HomeScreen(
                                             key = { _, folder -> folder.path }) { _, folder ->
                                           Box(
                                               modifier = Modifier.animateItem(
-                                                  fadeInSpec = tween(220, easing = JoyrideMotion.GlideEasing),
-                                                  placementSpec = JoyrideMotion.ItemPlacementSpring
+                                                  fadeInSpec = tween(220, easing = VidMaxMotion.GlideEasing),
+                                                  placementSpec = VidMaxMotion.ItemPlacementSpring
                                               )
                                           ) {
                                             HomeFolderListCard(
@@ -2205,14 +2205,14 @@ fun PremiumVideoListCard(
       targetValue = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
       else if (isDark) Color.White.copy(alpha = 0.045f)
       else MaterialTheme.colorScheme.surfaceContainerLow,
-      animationSpec = JoyrideMotion.ColorGlideSpec,
+      animationSpec = VidMaxMotion.ColorGlideSpec,
       label = "videoListCardBg"
   )
   val cardBorder by animateColorAsState(
       targetValue = if (isSelected) MaterialTheme.colorScheme.primary
       else if (isDark) Color.White.copy(alpha = 0.08f)
       else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
-      animationSpec = JoyrideMotion.ColorGlideSpec,
+      animationSpec = VidMaxMotion.ColorGlideSpec,
       label = "videoListCardBorder"
   )
 
@@ -2225,7 +2225,7 @@ fun PremiumVideoListCard(
                   width = if (isSelected) 1.5.dp else 0.6.dp,
                   color = cardBorder,
                   shape = RoundedCornerShape(16.dp))
-              .joyrideCombinedBounceClickable(onClick = onClick, onLongClick = onLongClick)
+              .vidmaxCombinedBounceClickable(onClick = onClick, onLongClick = onLongClick)
               .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = if (onMoreClick != null && !isSelected) 4.dp else 10.dp),
       verticalAlignment = Alignment.CenterVertically) {
         Box(

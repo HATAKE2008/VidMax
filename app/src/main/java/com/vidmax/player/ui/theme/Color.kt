@@ -2,38 +2,33 @@ package com.vidmax.player.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Neutral helpers
+// Default / Dark Red Theme
+val Background = Color(0xFF0D0000)
+val Surface = Color(0xFF1A0508)
+val CardBg = Color(0xFF240A0E)
+val Maroon = Color(0xFF780115)
+val Gold = Color(0xFFF7B638)
+val GoldDim = Color(0xFFC49030)
+val TextPrimary = Color(0xFFFFF5E0)
+val TextSecondary = Color(0xFFBFA080)
+val Overlay = Color(0x99000000)
 val White = Color(0xFFFFFFFF)
 val Black = Color(0xFF000000)
 
-// Joyride Accent & Brand Palette (from fundotinc/joyride colors.xml, joy_wash.xml, icon.svg)
-val JoyrideBlue = Color(0xFF459DFF)
-val JoyrideBlueLight = Color(0xFF006BE6)
-val JoyrideSky = Color(0xFF67B3FF)
-val JoyrideCyan = Color(0xFF8BEFFF)
-val JoyrideRoyal = Color(0xFF206DF3)
-val JoyrideCobalt = Color(0xFF163DAF)
-val JoyrideDeepNavy = Color(0xFF102578)
-val JoyridePearl = Color(0xFFA4AFDD)
-val JoyridePearlLight = Color(0xFFE7EBFC)
+// Theme 1: Buttermilk + Mid Blue
+val ButterMilkBg = Color(0xFFfff2bd)
+val MidBlue = Color(0xFF285ccc)
+val MidBlueDark = Color(0xFF1b4299)
+val ButterMilkText = Color(0xFF333333)
 
-// Joyride Dark Mode Surfaces (pure OLED black base from styles.xml, panels from dialog_panel.xml)
-val JoyrideDarkBg = Color(0xFF000000)
-val JoyrideDarkSurfaceLow = Color(0xFF111114)
-val JoyrideDarkSurface = Color(0xFF18181B)
-val JoyrideDarkPanel = Color(0xFF222225)
-val JoyrideDarkPill = Color(0xFF262626)
-val JoyrideDarkSurfaceHighest = Color(0xFF2C2C32)
-val JoyrideDarkInk = Color(0xFFE6E6E6)
-val JoyrideDarkMuted = Color(0xFFA1A1A6)
-val JoyrideDarkDivider = Color(0xFF323236)
+// Theme 2: Lavender + Velvet
+val LavenderBg = Color(0xFFd3c5f6)
+val Velvet = Color(0xFF3b2a60)
+val VelvetDark = Color(0xFF261a40)
+val LavenderText = Color(0xFF222222)
 
-// Joyride Light Mode Surfaces (crisp studio light inspired by GalaxyGuideView & SkydivePointer)
-val JoyrideLightBg = Color(0xFFF4F6FA)
-val JoyrideLightSurface = Color(0xFFFFFFFF)
-val JoyrideLightSurfaceLow = Color(0xFFEEF2F8)
-val JoyrideLightSurfaceHigh = Color(0xFFE6ECF5)
-val JoyrideLightSurfaceHighest = Color(0xFFDCE4F0)
-val JoyrideLightInk = Color(0xFF161522)
-val JoyrideLightMuted = Color(0xFF5C5F6A)
-val JoyrideLightDivider = Color(0xFFE5E5E9)
+// Theme 3: Chartreuse + Gun Metal
+val ChartreuseBg = Color(0xFFe1ff51)
+val GunMetal = Color(0xFF00272c)
+val GunMetalDark = Color(0xFF001417)
+val ChartreuseText = Color(0xFF111111)

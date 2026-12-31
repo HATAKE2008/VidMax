@@ -18,12 +18,9 @@
     <!-- Theme -->
     <string name="theme_title">থিম</string>
     <string name="theme_appearance">রূপ</string>
+    <string name="theme_amoled_black">AMOLED কালো</string>
     <string name="theme_color_theme">কালার থিম</string>
-    <string name="theme_joyride">Joyride</string>
-    <string name="theme_joyride_sub">পিওর ডার্ক ও স্টুডিও লাইট ইলেকট্রিক ব্লু অ্যাক্সেন্টসহ</string>
     <string name="theme_dynamic">ডায়নামিক</string>
-    <string name="theme_dynamic_sub">আপনার ওয়ালপেপার থেকে স্বয়ংক্রিয়ভাবে রঙ নেয়</string>
-    <string name="theme_dynamic_unsupported">Android 12 বা তার নতুন সংস্করণ প্রয়োজন</string>
     <string name="dark_mode_dark">ডার্ক</string>
     <string name="dark_mode_light">লাইট</string>
     <string name="dark_mode_system">সিস্টেম</string>

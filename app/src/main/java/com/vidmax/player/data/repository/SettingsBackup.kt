@@ -40,8 +40,7 @@ object SettingsBackup {
       "recent_video_path",
       "recent_music_title",
       "recent_music_path",
-      "show_startup_intro",
-      "amoled_mode"
+      "show_startup_intro"
   )
 
   private val EXCLUDED_PREFIXES: List<String> = listOf(
