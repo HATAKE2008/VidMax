@@ -1,8 +1,8 @@
 package com.vidmax.player.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -11,6 +11,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.Alignment
@@ -23,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vidmax.player.R
 import com.vidmax.player.data.model.VideoItem
+import com.vidmax.player.ui.theme.JoyrideMotion
+import com.vidmax.player.ui.theme.joyrideCombinedBounceClickable
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -37,9 +40,12 @@ fun VideoCard(
     modifier: Modifier = Modifier
 ) {
   // সিলেক্ট হলে কার্ডের ব্যাকগ্রাউন্ড হালকা পরিবর্তন হবে
-  val backgroundColor =
-      if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-      else MaterialTheme.colorScheme.surfaceVariant
+  val backgroundColor by animateColorAsState(
+      targetValue = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+      else MaterialTheme.colorScheme.surfaceVariant,
+      animationSpec = JoyrideMotion.ColorGlideSpec,
+      label = "videoCardBg"
+  )
 
   Row(
       modifier =
@@ -47,8 +53,7 @@ fun VideoCard(
               .fillMaxWidth()
               .clip(RoundedCornerShape(10.dp))
               .background(backgroundColor)
-              // ম্যাজিক: CombinedClickable দিয়ে শর্ট এবং লং ক্লিক হ্যান্ডেল করা
-              .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+              .joyrideCombinedBounceClickable(onClick = onClick, onLongClick = onLongClick)
               .padding(10.dp),
       verticalAlignment = Alignment.CenterVertically) {
         Box(

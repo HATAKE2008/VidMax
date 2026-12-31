@@ -1,5 +1,6 @@
 package com.vidmax.player.ui.screen
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vidmax.player.R
 import com.vidmax.player.data.model.AudioItem
+import com.vidmax.player.ui.theme.JoyrideMotion
 import com.vidmax.player.viewmodel.LibraryViewModel
 
 @Composable
@@ -80,12 +82,19 @@ fun PlaylistScreen(
                 itemsIndexed(items = audioList, key = { _, item -> item.id }) { index, audio ->
                   val isPlayingNow = currentlyPlayingPath == audio.path
 
-                  AudioCard(
-                      audio = audio,
-                      duration = viewModel.formatDuration(audio.duration),
-                      isPlayingNow = isPlayingNow,
-                      isAudioPlayingState = isAudioPlaying,
-                      onClick = { onAudioClick(audioList, index) })
+                  Box(
+                      modifier = Modifier.animateItem(
+                          fadeInSpec = tween(200, easing = JoyrideMotion.GlideEasing),
+                          placementSpec = JoyrideMotion.ItemPlacementSpring
+                      )
+                  ) {
+                    AudioCard(
+                        audio = audio,
+                        duration = viewModel.formatDuration(audio.duration),
+                        isPlayingNow = isPlayingNow,
+                        isAudioPlayingState = isAudioPlaying,
+                        onClick = { onAudioClick(audioList, index) })
+                  }
                 }
               }
         }

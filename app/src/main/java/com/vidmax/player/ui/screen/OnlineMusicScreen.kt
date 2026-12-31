@@ -7,6 +7,7 @@ package com.vidmax.player.ui.screen
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -152,6 +153,7 @@ import com.vidmax.player.ui.components.GlassTopScrim
 import com.vidmax.player.ui.components.glassBackdropSource
 import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.ui.components.shimmer
+import com.vidmax.player.ui.theme.JoyrideMotion
 import com.vidmax.player.viewmodel.LibraryViewModel
 import com.vidmax.player.viewmodel.MusicHomeUiState
 import com.vidmax.player.viewmodel.MusicHomeViewModel
@@ -561,9 +563,9 @@ fun OnlineMusicScreen(
                 .fillMaxSize()
                 .glassBackdropSource(onlineBackdrop),
         ) {
-            Crossfade(
+            AnimatedContent(
                 targetState = isSearchMode,
-                animationSpec = tween(240, easing = FastOutSlowInEasing),
+                transitionSpec = { JoyrideMotion.scaleFade() },
                 label = "onlineSearchCrossfade",
             ) { showSearch ->
                 if (showSearch) {
@@ -628,9 +630,9 @@ fun OnlineMusicScreen(
                     .onSizeChanged { if (it.height > 0) headerHeightPx = it.height }
                     .statusBarsPadding(),
             ) {
-                Crossfade(
+                AnimatedContent(
                     targetState = isSearchMode,
-                    animationSpec = tween(200, easing = FastOutSlowInEasing),
+                    transitionSpec = { JoyrideMotion.scaleFade() },
                     label = "headerToggle",
                 ) { showSearchBar ->
                     if (showSearchBar) {

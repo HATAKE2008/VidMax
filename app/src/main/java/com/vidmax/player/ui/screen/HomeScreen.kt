@@ -14,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -122,6 +123,9 @@ import com.vidmax.player.ui.components.glassSurfaceBackdrop
 import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.ui.screen.tools.VaultQuickHideHost
 import com.vidmax.player.ui.selection.VideoSelection
+import com.vidmax.player.ui.theme.JoyrideMotion
+import com.vidmax.player.ui.theme.joyrideBounceClickable
+import com.vidmax.player.ui.theme.joyrideCombinedBounceClickable
 import com.vidmax.player.viewmodel.LibraryViewModel
 import com.vidmax.player.viewmodel.RenameConsentRequiredException
 import com.vidmax.player.viewmodel.SortOrder
@@ -714,9 +718,11 @@ fun HomeScreen(
             }
           }
           else -> {
-            Crossfade(
+            AnimatedContent(
                 targetState = currentContentMode,
-                animationSpec = tween(400),
+                transitionSpec = {
+                  JoyrideMotion.tabGlide(forward = targetState.ordinal >= initialState.ordinal)
+                },
                 label = "homeContentAnim") { mode ->
                   when (mode) {
                     HomeContentMode.VIDEO -> {
@@ -736,9 +742,9 @@ fun HomeScreen(
                                 onAction = { activeFilter = HomeVideoFilter.ALL })
                           }
                         } else {
-                      Crossfade(
+                      AnimatedContent(
                           targetState = currentViewStyle,
-                          animationSpec = tween(400),
+                          transitionSpec = { JoyrideMotion.scaleFade() },
                           modifier = Modifier.fillMaxSize(),
                           label = "videoViewAnim") { style ->
                             when (style) {
@@ -771,7 +777,12 @@ fun HomeScreen(
                                             (watchedMs.toFloat() / video.duration.toFloat()).coerceIn(0f, 1f)
                                           } else 0f
                                         }
-                                        Box(modifier = Modifier.animateItem()) {
+                                        Box(
+                                            modifier = Modifier.animateItem(
+                                                fadeInSpec = tween(220, easing = JoyrideMotion.GlideEasing),
+                                                placementSpec = JoyrideMotion.ItemPlacementSpring
+                                            )
+                                        ) {
                                           PremiumVideoListCard(
                                               video = video,
                                               duration = viewModel.formatDuration(video.duration),
@@ -936,9 +947,9 @@ fun HomeScreen(
                                   fontSize = 15.sp)
                             }
                           } else {
-                          Crossfade(
+                          AnimatedContent(
                               targetState = currentViewStyle,
-                              animationSpec = tween(400),
+                              transitionSpec = { JoyrideMotion.scaleFade() },
                               label = "folderVideoViewAnim") { style ->
                                 when (style) {
                                   HomeViewStyle.LIST -> {
@@ -1088,9 +1099,9 @@ fun HomeScreen(
                         }
                         }
                       } else {
-                        Crossfade(
+                        AnimatedContent(
                             targetState = currentViewStyle,
-                            animationSpec = tween(400),
+                            transitionSpec = { JoyrideMotion.scaleFade() },
                             label = "folderViewAnim") { style ->
                               when (style) {
                                 HomeViewStyle.LIST -> {
@@ -1100,7 +1111,12 @@ fun HomeScreen(
                                         itemsIndexed(
                                             items = folders,
                                             key = { _, folder -> folder.path }) { _, folder ->
-                                          Box(modifier = Modifier.animateItem()) {
+                                          Box(
+                                              modifier = Modifier.animateItem(
+                                                  fadeInSpec = tween(220, easing = JoyrideMotion.GlideEasing),
+                                                  placementSpec = JoyrideMotion.ItemPlacementSpring
+                                              )
+                                          ) {
                                             HomeFolderListCard(
                                                 folder = folder,
                                                 onClick = { selection = selection.clear(); viewModel.openFolder(folder.path) })
@@ -2185,21 +2201,31 @@ fun PremiumVideoListCard(
       primary = MaterialTheme.colorScheme.primary,
       onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant)
 
+  val cardBg by animateColorAsState(
+      targetValue = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
+      else if (isDark) Color.White.copy(alpha = 0.045f)
+      else MaterialTheme.colorScheme.surfaceContainerLow,
+      animationSpec = JoyrideMotion.ColorGlideSpec,
+      label = "videoListCardBg"
+  )
+  val cardBorder by animateColorAsState(
+      targetValue = if (isSelected) MaterialTheme.colorScheme.primary
+      else if (isDark) Color.White.copy(alpha = 0.08f)
+      else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
+      animationSpec = JoyrideMotion.ColorGlideSpec,
+      label = "videoListCardBorder"
+  )
+
   Row(
       modifier =
           Modifier.fillMaxWidth()
               .clip(RoundedCornerShape(16.dp))
-              .background(
-                  if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
-                  else if (isDark) Color.White.copy(alpha = 0.045f)
-                  else MaterialTheme.colorScheme.surfaceContainerLow)
+              .background(cardBg)
               .border(
                   width = if (isSelected) 1.5.dp else 0.6.dp,
-                  color = if (isSelected) MaterialTheme.colorScheme.primary
-                  else if (isDark) Color.White.copy(alpha = 0.08f)
-                  else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
+                  color = cardBorder,
                   shape = RoundedCornerShape(16.dp))
-              .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+              .joyrideCombinedBounceClickable(onClick = onClick, onLongClick = onLongClick)
               .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = if (onMoreClick != null && !isSelected) 4.dp else 10.dp),
       verticalAlignment = Alignment.CenterVertically) {
         Box(

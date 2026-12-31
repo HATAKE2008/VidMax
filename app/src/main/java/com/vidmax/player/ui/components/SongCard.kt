@@ -37,11 +37,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vidmax.player.data.model.SongItem
+import com.vidmax.player.ui.theme.joyridePressScale
 
 /**
  * Polished horizontal song card — square 14dp-rounded artwork with a shimmer
- * placeholder that fades into the real art, press scale 0.96 and a two-line
- * title+artist layout.
+ * placeholder that fades into the real art, GPU Joyride press overshoot and a
+ * two-line title+artist layout.
  */
 @Composable
 fun SongCard(
@@ -51,17 +52,15 @@ fun SongCard(
     cardWidth: Dp = 140.dp,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 600f),
-        label = "songCardScale",
-    )
 
     Column(
         modifier = modifier
             .width(cardWidth)
-            .scale(scale)
+            .joyridePressScale(
+                interactionSource = interactionSource,
+                pressedScale = 0.96f,
+                pressedAlpha = 0.92f,
+            )
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
     ) {
         Box(

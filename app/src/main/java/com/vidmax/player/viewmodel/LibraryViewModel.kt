@@ -640,17 +640,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
       MutableStateFlow(prefs.getBoolean("resolution_badge", true))
   val showResolutionBadge: StateFlow<Boolean> = _showResolutionBadge
 
-  // Theme Retrieve
-  private val savedThemeName: String =
-      prefs.getString("app_theme", AppTheme.Default.name)
-          ?: AppTheme.Default.name
-  
+  // Theme Retrieve (Joyride default + Dynamic; legacy names migrate cleanly to Joyride)
+  private val savedThemeName: String? = prefs.getString("app_theme", AppTheme.Joyride.name)
+
   private val _appTheme: MutableStateFlow<AppTheme> = MutableStateFlow(
-      try {
-          AppTheme.valueOf(savedThemeName)
-      } catch (e: IllegalArgumentException) {
-          AppTheme.Default
-      }
+      AppTheme.fromStoredName(savedThemeName)
   )
   val appTheme: StateFlow<AppTheme> = _appTheme
 
@@ -662,11 +656,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
       }
   )
   val darkMode: StateFlow<DarkMode> = _darkMode
-
-  private val _amoledMode: MutableStateFlow<Boolean> = MutableStateFlow(
-      prefs.getBoolean("amoled_mode", false)
-  )
-  val amoledMode: StateFlow<Boolean> = _amoledMode
 
   private val _glassEffectEnabled: MutableStateFlow<Boolean> = MutableStateFlow(
       prefs.getBoolean("glass_effect_enabled", true)
@@ -2642,11 +2631,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     prefs.edit().putString("dark_mode", mode.name).apply()
   }
 
-  fun setAmoledMode(enabled: Boolean) {
-    _amoledMode.value = enabled
-    prefs.edit().putBoolean("amoled_mode", enabled).apply()
-  }
-
   fun setGlassEffectEnabled(enabled: Boolean) {
     _glassEffectEnabled.value = enabled
     prefs.edit().putBoolean("glass_effect_enabled", enabled).apply()
@@ -2761,12 +2745,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     setShowResolutionBadge(prefs.getBoolean("resolution_badge", true))
     try {
       setAppTheme(
-          try {
-            AppTheme.valueOf(
-                prefs.getString("app_theme", AppTheme.Default.name) ?: AppTheme.Default.name)
-          } catch (e: IllegalArgumentException) {
-            AppTheme.Default
-          })
+          AppTheme.fromStoredName(prefs.getString("app_theme", AppTheme.Joyride.name)))
     } catch (e: Exception) {}
     try {
       setDarkMode(
@@ -2777,7 +2756,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             DarkMode.System
           })
     } catch (e: Exception) {}
-    setAmoledMode(prefs.getBoolean("amoled_mode", false))
     setGlassEffectEnabled(prefs.getBoolean("glass_effect_enabled", true))
     setAppFont(prefs.getString("app_font", AppFonts.SYSTEM_DEFAULT) ?: AppFonts.SYSTEM_DEFAULT)
     try {

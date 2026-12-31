@@ -10,6 +10,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -24,6 +25,7 @@ import com.vidmax.player.ui.permission.OnboardingSetupScreen
 import com.vidmax.player.ui.player.PlayerActivity
 import com.vidmax.player.ui.screen.MainScreen
 import com.vidmax.player.ui.theme.AppFonts
+import com.vidmax.player.ui.theme.JoyrideMotion
 import com.vidmax.player.ui.theme.VidMaxTheme
 import com.vidmax.player.utils.StorageAccess
 import com.vidmax.player.viewmodel.DarkMode
@@ -59,7 +61,6 @@ class MainActivity : AppCompatActivity() {
       val permission by libraryViewModel.hasPermission.collectAsState()
 
       val darkMode by libraryViewModel.darkMode.collectAsState()
-      val amoledMode by libraryViewModel.amoledMode.collectAsState()
       val glassEffectEnabled by libraryViewModel.glassEffectEnabled.collectAsState()
 
       val appFontId by libraryViewModel.appFontId.collectAsState()
@@ -90,7 +91,6 @@ class MainActivity : AppCompatActivity() {
       VidMaxTheme(
           appTheme = currentTheme,
           useDarkTheme = useDarkTheme,
-          amoledMode = amoledMode,
           useGlassEffect = glassEffectEnabled,
           appFontFamily = appFontFamily
       ) {
@@ -101,35 +101,41 @@ class MainActivity : AppCompatActivity() {
           mutableStateOf(vidmaxPrefs.getBoolean("onboarding_completed", false))
         }
 
-        if (permission && onboardingCompleted) {
-          MainScreen(
-              viewModel = libraryViewModel,
-              onVideoClick = { videos, index ->
-                if (videos.isNotEmpty()) {
-                  val safeIndex = index.coerceIn(0, videos.size - 1)
-                  val paths = videos.mapNotNull { it.path.takeIf { p -> p.isNotEmpty() } }
-                  if (paths.isNotEmpty()) {
-                    val clickedPath = videos[safeIndex].path
-                    val resolvedIndex = paths.indexOf(clickedPath).takeIf { it >= 0 } ?: 0
-                    libraryViewModel.setRecentlyPlayedVideo(
-                        videos[safeIndex].title, videos[safeIndex].path)
-                    PlayerActivity.start(this@MainActivity, paths, resolvedIndex)
+        AnimatedContent(
+            targetState = permission && onboardingCompleted,
+            transitionSpec = { JoyrideMotion.coverSlide(forward = targetState) },
+            label = "onboardingToMain"
+        ) { showMain ->
+          if (showMain) {
+            MainScreen(
+                viewModel = libraryViewModel,
+                onVideoClick = { videos, index ->
+                  if (videos.isNotEmpty()) {
+                    val safeIndex = index.coerceIn(0, videos.size - 1)
+                    val paths = videos.mapNotNull { it.path.takeIf { p -> p.isNotEmpty() } }
+                    if (paths.isNotEmpty()) {
+                      val clickedPath = videos[safeIndex].path
+                      val resolvedIndex = paths.indexOf(clickedPath).takeIf { it >= 0 } ?: 0
+                      libraryViewModel.setRecentlyPlayedVideo(
+                          videos[safeIndex].title, videos[safeIndex].path)
+                      PlayerActivity.start(this@MainActivity, paths, resolvedIndex)
+                    }
                   }
+                })
+          } else {
+            OnboardingSetupScreen(
+                viewModel = libraryViewModel,
+                mediaGranted = permission,
+                onRequestMediaPermission = { requestMediaAccessSmart() },
+                onRequestAllFilesAccess = {
+                  StorageAccess.openAllFilesAccessSettings(this@MainActivity)
+                },
+                onGetStarted = {
+                  vidmaxPrefs.edit().putBoolean("onboarding_completed", true).apply()
+                  onboardingCompleted = true
                 }
-              })
-        } else {
-          OnboardingSetupScreen(
-              viewModel = libraryViewModel,
-              mediaGranted = permission,
-              onRequestMediaPermission = { requestMediaAccessSmart() },
-              onRequestAllFilesAccess = {
-                StorageAccess.openAllFilesAccessSettings(this@MainActivity)
-              },
-              onGetStarted = {
-                vidmaxPrefs.edit().putBoolean("onboarding_completed", true).apply()
-                onboardingCompleted = true
-              }
-          )
+            )
+          }
         }
       }
     }

@@ -15,6 +15,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -117,8 +118,23 @@ import com.vidmax.player.ui.components.VidMaxSearchBar
 import com.vidmax.player.ui.components.darkModeDisplayName
 import com.vidmax.player.ui.components.fontDisplayName
 import com.vidmax.player.ui.components.isGlassEffectSupported
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import com.vidmax.player.ui.theme.AppFonts
 import com.vidmax.player.ui.theme.AppTheme
+import com.vidmax.player.ui.theme.JoyrideBlue
+import com.vidmax.player.ui.theme.JoyrideBlueLight
+import com.vidmax.player.ui.theme.JoyrideDarkBg
+import com.vidmax.player.ui.theme.JoyrideDarkPanel
+import com.vidmax.player.ui.theme.JoyrideLightBg
+import com.vidmax.player.ui.theme.JoyrideLightSurface
+import com.vidmax.player.ui.theme.JoyrideMotion
+import com.vidmax.player.ui.theme.joyrideBounceClickable
+import com.vidmax.player.ui.theme.joyridePressScale
 import com.vidmax.player.utils.AppLocale
 import com.vidmax.player.utils.StorageAccess
 import com.vidmax.player.utils.UpdateChecker
@@ -177,7 +193,6 @@ fun SettingsScreen(
     val currentEngine by viewModel.playerEngine.collectAsState()
     val currentTheme by viewModel.appTheme.collectAsState()
     val darkMode by viewModel.darkMode.collectAsState()
-    val amoledMode by viewModel.amoledMode.collectAsState()
     val glassEffectEnabled by viewModel.glassEffectEnabled.collectAsState()
     val deviceSupportsGlass = remember { isGlassEffectSupported() }
     val appLocale by viewModel.appLocale.collectAsState()
@@ -345,14 +360,14 @@ fun SettingsScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val appearanceBlob = listOf(
         stringResource(R.string.sett_header_appearance),
+        stringResource(R.string.theme_joyride),
+        stringResource(R.string.theme_dynamic),
         stringResource(R.string.sett_ui_style_title),
         stringResource(R.string.sett_ui_style_glass),
         stringResource(R.string.sett_ui_style_normal),
-        stringResource(R.string.sett_amoled_title),
-        stringResource(R.string.sett_amoled_sub),
         stringResource(R.string.language_title),
         stringResource(R.string.sett_add_font),
-        "theme font dark light system glass liquid normal blur interface style"
+        "theme joyride dynamic font dark light system glass liquid normal blur interface style"
     ).joinToString(" ")
     val audioBlob = listOf(
         stringResource(R.string.sett_header_audio),
@@ -469,7 +484,10 @@ fun SettingsScreen(
 
     // Dynamic home category subtitles
     val liveAppearanceSummary = buildString {
-        append(currentTheme.name)
+        append(
+            if (currentTheme == AppTheme.Dynamic) stringResource(R.string.theme_dynamic)
+            else stringResource(R.string.theme_joyride)
+        )
         append(" · ")
         append(darkModeDisplayName(darkMode))
         if (deviceSupportsGlass) {
@@ -595,14 +613,10 @@ fun SettingsScreen(
             transitionSpec = {
                 val enteringSub = targetState != "home" && initialState == "home"
                 val exitingToHome = targetState == "home" && initialState != "home"
-                if (enteringSub) {
-                    (fadeIn(tween(220)) + slideInHorizontally(tween(280)) { it / 5 })
-                        .togetherWith(fadeOut(tween(160)) + slideOutHorizontally(tween(220)) { -it / 6 })
-                } else if (exitingToHome) {
-                    (fadeIn(tween(220)) + slideInHorizontally(tween(280)) { -it / 5 })
-                        .togetherWith(fadeOut(tween(160)) + slideOutHorizontally(tween(220)) { it / 5 })
-                } else {
-                    fadeIn(tween(180)).togetherWith(fadeOut(tween(140)))
+                when {
+                    enteringSub -> JoyrideMotion.coverSlide(forward = true)
+                    exitingToHome -> JoyrideMotion.coverSlide(forward = false)
+                    else -> JoyrideMotion.scaleFade()
                 }
             },
             modifier = Modifier
@@ -809,22 +823,11 @@ fun SettingsScreen(
                         )
                     }
                     item {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(vertical = 6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            items(AppTheme.values()) { theme ->
-                                if (theme.isDynamic && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@items
-                                AppThemePreviewItem(
-                                    theme = theme,
-                                    isSelected = currentTheme == theme,
-                                    isDark = isCurrentlyDark,
-                                    isAmoled = amoledMode,
-                                    onClick = { viewModel.setAppTheme(theme) }
-                                )
-                            }
-                        }
+                        JoyrideThemeCardPair(
+                            currentTheme = currentTheme,
+                            isDark = isCurrentlyDark,
+                            onSelect = { viewModel.setAppTheme(it) }
+                        )
                     }
                     item {
                         SettingsGroupCard {
@@ -850,15 +853,6 @@ fun SettingsScreen(
                                         viewModel.setGlassEffectEnabled(index == 0)
                                     }
                                 }
-                            )
-                            SettingsGroupToggle(
-                                title = stringResource(R.string.sett_amoled_title),
-                                subtitle = stringResource(R.string.sett_amoled_sub),
-                                iconRes = R.drawable.ic_tabler_moon,
-                                categoryKey = "appearance",
-                                checked = amoledMode,
-                                enabled = isCurrentlyDark,
-                                onCheckedChange = { viewModel.setAmoledMode(it) }
                             )
                         }
                     }
@@ -1487,113 +1481,199 @@ private fun PermissionStatusPill(granted: Boolean) {
     }
 }
 
-// ── Theme Preview Card ────────────────────────────────────────────────────────
+// ── Joyride & Dynamic Theme Cards ────────────────────────────────────────────
 
 @Composable
-private fun AppThemePreviewItem(
-    theme: AppTheme,
-    isSelected: Boolean,
+private fun JoyrideThemeCardPair(
+    currentTheme: AppTheme,
     isDark: Boolean,
-    isAmoled: Boolean,
-    onClick: () -> Unit
+    onSelect: (AppTheme) -> Unit
 ) {
-    val bgColor = when {
-        isDark && isAmoled -> Color.Black
-        isDark -> theme.backgroundDark
-        else -> theme.backgroundLight
-    }
-    val primary = if (isDark) theme.primaryDark else theme.primaryLight
-    val secondary = if (isDark) theme.secondaryDark else theme.secondaryLight
-    val surfaceColor = when {
-        isDark && isAmoled -> Color(0xFF161616)
-        isDark -> Color.White.copy(alpha = 0.12f)
-        else -> Color.White
+    val context = LocalContext.current
+    val supportsDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val colors = MaterialTheme.colorScheme
+    val dynamicScheme = remember(supportsDynamic, isDark, context) {
+        if (supportsDynamic) {
+            if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        } else {
+            null
+        }
     }
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Row(
         modifier = Modifier
-            .width(80.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .selectable(
-                selected = isSelected,
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        JoyrideThemeOptionCard(
+            title = stringResource(R.string.theme_joyride),
+            subtitle = stringResource(R.string.theme_joyride_sub),
+            canvasColor = if (isDark) JoyrideDarkBg else JoyrideLightBg,
+            panelColor = if (isDark) JoyrideDarkPanel else JoyrideLightSurface,
+            accentBrush = Brush.linearGradient(JoyrideMotion.WashColors.take(3)),
+            accentDot = if (isDark) JoyrideBlue else JoyrideBlueLight,
+            isSelected = currentTheme == AppTheme.Joyride,
+            enabled = true,
+            onClick = { onSelect(AppTheme.Joyride) },
+            modifier = Modifier.weight(1f)
+        )
+        JoyrideThemeOptionCard(
+            title = stringResource(R.string.theme_dynamic),
+            subtitle = if (supportsDynamic) {
+                stringResource(R.string.theme_dynamic_sub)
+            } else {
+                stringResource(R.string.theme_dynamic_unsupported)
+            },
+            canvasColor = dynamicScheme?.background ?: colors.surfaceContainerHighest,
+            panelColor = dynamicScheme?.surfaceContainerHigh ?: colors.surfaceContainer,
+            accentBrush = Brush.linearGradient(
+                listOf(
+                    dynamicScheme?.primary ?: colors.outline,
+                    dynamicScheme?.secondary ?: colors.outlineVariant,
+                    dynamicScheme?.tertiary ?: colors.outline
+                )
+            ),
+            accentDot = dynamicScheme?.primary ?: colors.outline,
+            isSelected = supportsDynamic && currentTheme == AppTheme.Dynamic,
+            enabled = supportsDynamic,
+            onClick = { if (supportsDynamic) onSelect(AppTheme.Dynamic) },
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun JoyrideThemeOptionCard(
+    title: String,
+    subtitle: String,
+    canvasColor: Color,
+    panelColor: Color,
+    accentBrush: Brush,
+    accentDot: Color,
+    isSelected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) colors.primary else colors.outlineVariant.copy(alpha = 0.45f),
+        animationSpec = JoyrideMotion.ColorGlideSpec,
+        label = "joyrideThemeCardBorder"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) colors.primaryContainer.copy(alpha = 0.35f) else colors.surfaceContainer,
+        animationSpec = JoyrideMotion.ColorGlideSpec,
+        label = "joyrideThemeCardBg"
+    )
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(24.dp))
+            .background(bgColor)
+            .border(
+                width = if (isSelected) 2.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(24.dp)
+            )
+            .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
+            .joyrideBounceClickable(
+                enabled = enabled,
                 role = Role.RadioButton,
+                pressedScale = 0.965f,
                 onClick = onClick
             )
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(132.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(bgColor)
-                .border(
-                    width = if (isSelected) 2.5.dp else 1.dp,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(18.dp)
-                )
-                .padding(12.dp)
+                .height(88.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(canvasColor)
+                .border(0.6.dp, colors.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                .padding(10.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.CenterHorizontally
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.85f)
-                        .height(10.dp)
-                        .clip(CircleShape)
-                        .background(surfaceColor)
-                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(16.dp)
+                            .fillMaxWidth(0.62f)
+                            .height(10.dp)
                             .clip(CircleShape)
-                            .background(primary)
+                            .background(panelColor)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(14.dp)
-                            .clip(CircleShape)
-                            .background(secondary)
-                    )
+                    if (isSelected) {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(colors.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_check),
+                                contentDescription = null,
+                                tint = colors.onPrimary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(accentDot)
+                        )
+                    }
                 }
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.85f)
-                        .height(10.dp)
+                        .fillMaxWidth()
+                        .height(20.dp)
                         .clip(CircleShape)
-                        .background(surfaceColor)
+                        .background(accentBrush)
                 )
                 Box(
                     modifier = Modifier
-                        .size(8.dp)
+                        .fillMaxWidth(0.75f)
+                        .height(9.dp)
                         .clip(CircleShape)
-                        .background(primary)
+                        .background(panelColor)
                 )
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = theme.name,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-            color = if (isSelected) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
-        )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(horizontal = 2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (isSelected) colors.primary else colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -1609,13 +1689,17 @@ private fun FontPreviewCard(
     onDelete: (() -> Unit)? = null
 ) {
     val removeFontCd = stringResource(R.string.sett_cd_remove_font)
+    val interactionSource = remember { MutableInteractionSource() }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(104.dp)
+            .joyridePressScale(interactionSource = interactionSource, pressedScale = 0.96f)
             .clip(RoundedCornerShape(18.dp))
             .selectable(
                 selected = isSelected,
+                interactionSource = interactionSource,
+                indication = null,
                 role = Role.RadioButton,
                 onClick = onClick
             )
@@ -1702,7 +1786,7 @@ private fun ImportFontCard(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(18.dp)
                 )
-                .clickable(enabled = !isBusy, role = Role.Button) { onClick() },
+                .joyrideBounceClickable(enabled = !isBusy, role = Role.Button, pressedScale = 0.96f, onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             if (isBusy) {
@@ -1888,15 +1972,24 @@ private fun SettingsGroupToggle(
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
+            .joyridePressScale(
+                interactionSource = interactionSource,
+                pressedScale = 0.985f,
+                pressedAlpha = 0.93f,
+                enabled = enabled
+            )
             .clip(RoundedCornerShape(6.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .toggleable(
                 value = checked,
                 enabled = enabled,
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
                 role = Role.Switch,
                 onValueChange = onCheckedChange
             )
@@ -1943,15 +2036,32 @@ private fun SettingsGroupItem(
     highlightTerms: List<String> = emptyList(),
     onClick: (() -> Unit)? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
+            .then(
+                if (onClick != null && enabled) {
+                    Modifier.joyridePressScale(
+                        interactionSource = interactionSource,
+                        pressedScale = 0.985f,
+                        pressedAlpha = 0.93f
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .clip(RoundedCornerShape(6.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .then(
                 if (onClick != null && enabled) {
-                    Modifier.clickable(role = Role.Button, onClick = onClick)
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onClick = onClick
+                    )
                 } else {
                     Modifier
                 }
@@ -1982,10 +2092,16 @@ private fun SettingsRadioRow(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
+            .joyridePressScale(
+                interactionSource = interactionSource,
+                pressedScale = 0.985f,
+                pressedAlpha = 0.93f
+            )
             .clip(RoundedCornerShape(6.dp))
             .background(
                 if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
@@ -1993,6 +2109,8 @@ private fun SettingsRadioRow(
             )
             .selectable(
                 selected = selected,
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
                 role = Role.RadioButton,
                 onClick = onClick
             )

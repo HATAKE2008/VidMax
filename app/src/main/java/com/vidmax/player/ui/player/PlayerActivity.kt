@@ -299,11 +299,11 @@ class PlayerActivity : AppCompatActivity(), MPVLib.EventObserver {
 
         setContent {
             // 🔥 Reactive theme — mirrors the app Settings (theme, dark mode,
-            // AMOLED, font) live, so the player and its settings panels always
+            // Liquid Glass, font) live, so the player and its settings panels always
             // match the rest of the app.
             var themeState by remember { mutableStateOf(readSavedTheme()) }
             var darkModeState by remember { mutableStateOf(readSavedDarkMode()) }
-            var amoledState by remember { mutableStateOf(prefs.getBoolean("amoled_mode", false)) }
+            var glassState by remember { mutableStateOf(prefs.getBoolean("glass_effect_enabled", true)) }
             var fontIdState by remember {
                 mutableStateOf(
                     prefs.getString("app_font", AppFonts.SYSTEM_DEFAULT) ?: AppFonts.SYSTEM_DEFAULT
@@ -315,7 +315,7 @@ class PlayerActivity : AppCompatActivity(), MPVLib.EventObserver {
                     when (key) {
                         "app_theme" -> themeState = readSavedTheme()
                         "dark_mode" -> darkModeState = readSavedDarkMode()
-                        "amoled_mode" -> amoledState = prefs.getBoolean("amoled_mode", false)
+                        "glass_effect_enabled" -> glassState = prefs.getBoolean("glass_effect_enabled", true)
                         "app_font" -> fontIdState =
                             prefs.getString("app_font", AppFonts.SYSTEM_DEFAULT) ?: AppFonts.SYSTEM_DEFAULT
                     }
@@ -343,7 +343,7 @@ class PlayerActivity : AppCompatActivity(), MPVLib.EventObserver {
             VidMaxTheme(
                 appTheme = themeState,
                 useDarkTheme = useDarkTheme,
-                amoledMode = amoledState,
+                useGlassEffect = glassState,
                 appFontFamily = appFontFamily
             ) {
                 PlayerScreen(
@@ -399,11 +399,8 @@ class PlayerActivity : AppCompatActivity(), MPVLib.EventObserver {
         }
     }
 
-    private fun readSavedTheme(): AppTheme = try {
-        AppTheme.valueOf(prefs.getString("app_theme", AppTheme.Default.name) ?: AppTheme.Default.name)
-    } catch (e: Exception) {
-        AppTheme.Default
-    }
+    private fun readSavedTheme(): AppTheme =
+        AppTheme.fromStoredName(prefs.getString("app_theme", AppTheme.Joyride.name))
 
     private fun readSavedDarkMode(): DarkMode = try {
         DarkMode.valueOf(prefs.getString("dark_mode", DarkMode.System.name) ?: DarkMode.System.name)

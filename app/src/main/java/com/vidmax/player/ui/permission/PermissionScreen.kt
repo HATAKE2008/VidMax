@@ -103,8 +103,22 @@ import com.vidmax.player.R
 import com.vidmax.player.ui.components.LanguageSelectionDialog
 import com.vidmax.player.ui.components.darkModeDisplayName
 import com.vidmax.player.ui.components.fontDisplayName
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.graphics.graphicsLayer
 import com.vidmax.player.ui.theme.AppFonts
 import com.vidmax.player.ui.theme.AppTheme
+import com.vidmax.player.ui.theme.JoyrideBlue
+import com.vidmax.player.ui.theme.JoyrideBlueLight
+import com.vidmax.player.ui.theme.JoyrideDarkBg
+import com.vidmax.player.ui.theme.JoyrideDarkPanel
+import com.vidmax.player.ui.theme.JoyrideLightBg
+import com.vidmax.player.ui.theme.JoyrideLightSurface
+import com.vidmax.player.ui.theme.JoyrideMotion
+import com.vidmax.player.ui.theme.joyrideBounceClickable
+import com.vidmax.player.ui.theme.joyridePressScale
+import com.vidmax.player.ui.theme.rememberJoyrideIdleRockAngle
 import com.vidmax.player.utils.AppLocale
 import com.vidmax.player.utils.StorageAccess
 import com.vidmax.player.viewmodel.DarkMode
@@ -212,7 +226,6 @@ fun OnboardingSetupScreen(
     val importedFonts by viewModel.importedFonts.collectAsState()
     val currentTheme by viewModel.appTheme.collectAsState()
     val darkMode by viewModel.darkMode.collectAsState()
-    val amoledMode by viewModel.amoledMode.collectAsState()
 
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showFontSheet by remember { mutableStateOf(false) }
@@ -225,34 +238,44 @@ fun OnboardingSetupScreen(
         DarkMode.System -> isSystemDark
     }
     val themeSubtitle = buildString {
-        append(currentTheme.name)
+        append(
+            if (currentTheme == AppTheme.Dynamic) stringResource(R.string.theme_dynamic)
+            else stringResource(R.string.theme_joyride)
+        )
         append(" · ")
         append(darkModeDisplayName(darkMode))
-        if (amoledMode && isCurrentlyDark) append(" · AMOLED")
     }
 
     val colors = MaterialTheme.colorScheme
+    val heroRockAngle by rememberJoyrideIdleRockAngle(enabled = true)
 
-    // Soft breathing aura around the app logo
+    // Joyride WelcomeView breathing radial glow (1600ms reverse)
     val infiniteTransition = rememberInfiniteTransition(label = "welcomeHalo")
     val haloScale by infiniteTransition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.08f,
+        initialValue = 0.92f,
+        targetValue = 1.12f,
         animationSpec = infiniteRepeatable(
-            animation = tween(2800, easing = EaseInOutSine),
+            animation = tween(JoyrideMotion.GLOW_PULSE_MS, easing = JoyrideMotion.SmoothstepEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "haloScale"
     )
     val haloAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.16f,
-        targetValue = 0.34f,
+        initialValue = 0.20f,
+        targetValue = 0.44f,
         animationSpec = infiniteRepeatable(
-            animation = tween(2800, easing = EaseInOutSine),
+            animation = tween(JoyrideMotion.GLOW_PULSE_MS, easing = JoyrideMotion.SmoothstepEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "haloAlpha"
     )
+    val haloColors = remember(currentTheme, colors.primary, haloAlpha) {
+        if (currentTheme == AppTheme.Joyride) {
+            JoyrideMotion.WashColors.map { it.copy(alpha = it.alpha * haloAlpha * 1.45f) } + Color.Transparent
+        } else {
+            listOf(colors.primary.copy(alpha = haloAlpha), Color.Transparent)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -260,7 +283,7 @@ fun OnboardingSetupScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        colors.primaryContainer.copy(alpha = 0.28f),
+                        colors.primaryContainer.copy(alpha = if (isCurrentlyDark) 0.26f else 0.34f),
                         colors.background,
                         colors.background
                     )
@@ -287,32 +310,30 @@ fun OnboardingSetupScreen(
                     // ── Hero Branding ─────────────────────────────────────────
                     AnimatedVisibility(
                         visible = showHero,
-                        enter = fadeIn(tween(420)) +
-                            scaleIn(initialScale = 0.90f, animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow)) +
-                            slideInVertically(initialOffsetY = { -it / 4 }, animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow))
+                        enter = fadeIn(tween(JoyrideMotion.REVEAL_MS, easing = JoyrideMotion.GlideEasing)) +
+                            scaleIn(initialScale = 0.88f, animationSpec = JoyrideMotion.OvershootReleaseFloatSpec) +
+                            slideInVertically(initialOffsetY = { -it / 4 }, animationSpec = tween(JoyrideMotion.REVEAL_MS, easing = JoyrideMotion.GlideEasing))
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(118.dp)) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(124.dp)) {
                                 Box(
                                     modifier = Modifier
-                                        .size(110.dp)
-                                        .scale(haloScale)
+                                        .size(120.dp)
+                                        .graphicsLayer {
+                                            scaleX = haloScale
+                                            scaleY = haloScale
+                                        }
                                         .clip(CircleShape)
-                                        .background(
-                                            Brush.radialGradient(
-                                                colors = listOf(
-                                                    colors.primary.copy(alpha = haloAlpha),
-                                                    Color.Transparent
-                                                )
-                                            )
-                                        )
+                                        .background(Brush.radialGradient(colors = haloColors))
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(28.dp),
                                     color = colors.surfaceContainerHigh,
                                     tonalElevation = 4.dp,
-                                    shadowElevation = 6.dp,
-                                    modifier = Modifier.size(84.dp)
+                                    shadowElevation = 8.dp,
+                                    modifier = Modifier
+                                        .size(84.dp)
+                                        .graphicsLayer { rotationZ = heroRockAngle }
                                 ) {
                                     Image(
                                         painter = painterResource(id = R.drawable.app_logo),
@@ -347,7 +368,8 @@ fun OnboardingSetupScreen(
                     // ── Readiness Progress Card ───────────────────────────────
                     AnimatedVisibility(
                         visible = showProgress,
-                        enter = fadeIn(tween(360)) + slideInVertically(initialOffsetY = { it / 3 })
+                        enter = fadeIn(tween(JoyrideMotion.REVEAL_MS, easing = JoyrideMotion.GlideEasing)) +
+                            slideInVertically(initialOffsetY = { it / 3 }, animationSpec = tween(JoyrideMotion.REVEAL_MS, easing = JoyrideMotion.GlideEasing))
                     ) {
                         val readyColor by animateColorAsState(
                             targetValue = if (allMediaGranted) colors.primaryContainer else colors.surfaceContainerHigh,
@@ -592,13 +614,15 @@ fun OnboardingSetupScreen(
             // ── Sticky M3 Bottom Action Bar ───────────────────────────────────
             AnimatedVisibility(
                 visible = showBottomBar,
-                enter = fadeIn(tween(320)) + slideInVertically(initialOffsetY = { it / 2 })
+                enter = fadeIn(tween(JoyrideMotion.REVEAL_MS, easing = JoyrideMotion.GlideEasing)) +
+                    slideInVertically(initialOffsetY = { it / 2 }, animationSpec = tween(JoyrideMotion.REVEAL_MS, easing = JoyrideMotion.GlideEasing))
             ) {
                 Surface(
                     color = colors.surfaceContainerLow,
                     tonalElevation = 3.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    val ctaInteraction = remember { MutableInteractionSource() }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -610,15 +634,21 @@ fun OnboardingSetupScreen(
                             onClick = {
                                 if (allMediaGranted) onGetStarted() else onRequestMediaPermission()
                             },
+                            interactionSource = ctaInteraction,
                             modifier = Modifier
                                 .widthIn(max = 540.dp)
                                 .fillMaxWidth()
-                                .height(56.dp),
+                                .height(56.dp)
+                                .joyridePressScale(
+                                    interactionSource = ctaInteraction,
+                                    pressedScale = 0.97f,
+                                    pressedAlpha = 0.92f
+                                ),
                             shape = RoundedCornerShape(18.dp)
                         ) {
                             AnimatedContent(
                                 targetState = allMediaGranted,
-                                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+                                transitionSpec = { JoyrideMotion.scaleFade() },
                                 label = "ctaLabel"
                             ) { ready ->
                                 Row(
@@ -710,7 +740,7 @@ fun OnboardingSetupScreen(
                                     if (isSelected) colors.primaryContainer.copy(alpha = 0.55f)
                                     else colors.surfaceContainer
                                 )
-                                .clickable {
+                                .joyrideBounceClickable(pressedScale = 0.98f) {
                                     viewModel.setAppFont(id)
                                     showFontSheet = false
                                 }
@@ -747,14 +777,10 @@ fun OnboardingSetupScreen(
         }
     }
 
-    // ── Theme Picker Modal Bottom Sheet ───────────────────────────────────────
+    // ── Theme Picker Modal Bottom Sheet (Joyride & Dynamic + Dark/Light/System) ─
     if (showThemeSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val availableThemes = remember {
-            AppTheme.values().filter { theme ->
-                !theme.isDynamic || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            }
-        }
+        val supportsDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val modeOptions = listOf(DarkMode.Dark, DarkMode.Light, DarkMode.System)
         ModalBottomSheet(
             onDismissRequest = { showThemeSheet = false },
@@ -805,91 +831,177 @@ fun OnboardingSetupScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(colors.surfaceContainer)
-                        .clickable(enabled = isCurrentlyDark) { viewModel.setAmoledMode(!amoledMode) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.theme_amoled_black),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (isCurrentlyDark) colors.onSurface else colors.onSurface.copy(alpha = 0.5f),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(
-                        checked = amoledMode,
-                        enabled = isCurrentlyDark,
-                        onCheckedChange = { viewModel.setAmoledMode(it) },
-                        thumbContent = if (amoledMode) {
-                            {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_check),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize)
-                                )
-                            }
-                        } else null
-                    )
-                }
-                Spacer(modifier = Modifier.height(16.dp))
+
+                Spacer(modifier = Modifier.height(18.dp))
                 Text(
                     text = stringResource(R.string.theme_color_theme),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.primary,
-                    modifier = Modifier.padding(bottom = 8.dp)
+                    modifier = Modifier.padding(bottom = 10.dp)
                 )
-                LazyColumn(
-                    modifier = Modifier.heightIn(max = 260.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp)
+                val dynamicColors = remember(supportsDynamic, isCurrentlyDark, context) {
+                    if (supportsDynamic) {
+                        if (isCurrentlyDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                    } else null
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(availableThemes) { theme ->
-                        val preview = if (isCurrentlyDark) theme.primaryDark else theme.primaryLight
-                        val isSelected = currentTheme == theme
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    if (isSelected) colors.primaryContainer.copy(alpha = 0.55f)
-                                    else colors.surfaceContainer
-                                )
-                                .clickable { viewModel.setAppTheme(theme) }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .background(preview)
-                                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), CircleShape)
+                    WelcomeThemeOptionCard(
+                        title = stringResource(R.string.theme_joyride),
+                        subtitle = stringResource(R.string.theme_joyride_sub),
+                        canvasColor = if (isCurrentlyDark) JoyrideDarkBg else JoyrideLightBg,
+                        panelColor = if (isCurrentlyDark) JoyrideDarkPanel else JoyrideLightSurface,
+                        accentBrush = Brush.linearGradient(JoyrideMotion.WashColors.take(3)),
+                        accentDot = if (isCurrentlyDark) JoyrideBlue else JoyrideBlueLight,
+                        selected = currentTheme == AppTheme.Joyride,
+                        enabled = true,
+                        onClick = { viewModel.setAppTheme(AppTheme.Joyride) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    WelcomeThemeOptionCard(
+                        title = stringResource(R.string.theme_dynamic),
+                        subtitle = if (supportsDynamic) {
+                            stringResource(R.string.theme_dynamic_sub)
+                        } else {
+                            stringResource(R.string.theme_dynamic_unsupported)
+                        },
+                        canvasColor = dynamicColors?.background ?: colors.surfaceContainerHighest,
+                        panelColor = dynamicColors?.surfaceContainerHigh ?: colors.surfaceContainer,
+                        accentBrush = Brush.linearGradient(
+                            listOf(
+                                dynamicColors?.primary ?: colors.outline,
+                                dynamicColors?.secondary ?: colors.outlineVariant,
+                                dynamicColors?.tertiary ?: colors.outline
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = theme.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = colors.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_check),
-                                    contentDescription = null,
-                                    tint = colors.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
+                        ),
+                        accentDot = dynamicColors?.primary ?: colors.outline,
+                        selected = supportsDynamic && currentTheme == AppTheme.Dynamic,
+                        enabled = supportsDynamic,
+                        onClick = { if (supportsDynamic) viewModel.setAppTheme(AppTheme.Dynamic) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WelcomeThemeOptionCard(
+    title: String,
+    subtitle: String,
+    canvasColor: Color,
+    panelColor: Color,
+    accentBrush: Brush,
+    accentDot: Color,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.45f),
+        animationSpec = JoyrideMotion.ColorGlideSpec,
+        label = "welcomeThemeBorder"
+    )
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .background(if (selected) colors.primaryContainer.copy(alpha = 0.35f) else colors.surfaceContainer)
+            .border(width = if (selected) 2.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(22.dp))
+            .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
+            .joyrideBounceClickable(enabled = enabled, pressedScale = 0.97f, onClick = onClick)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(82.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(canvasColor)
+                .border(0.6.dp, colors.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                .padding(10.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.62f)
+                            .height(10.dp)
+                            .clip(CircleShape)
+                            .background(panelColor)
+                    )
+                    if (selected) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(colors.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_check),
+                                contentDescription = null,
+                                tint = colors.onPrimary,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(accentDot)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(18.dp)
+                        .clip(CircleShape)
+                        .background(accentBrush)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.75f)
+                        .height(8.dp)
+                        .clip(CircleShape)
+                        .background(panelColor)
+                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) colors.primary else colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1156,7 +1268,7 @@ private fun PersonalizeGroupRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
             .background(colors.surfaceContainer)
-            .clickable(onClick = onClick)
+            .joyrideBounceClickable(pressedScale = 0.985f, pressedAlpha = 0.93f, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

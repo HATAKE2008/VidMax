@@ -4,8 +4,6 @@
     <!-- Settings screen -->
     <string name="sett_title">Settings</string>
     <string name="sett_header_appearance">Appearance &amp; Theming</string>
-    <string name="sett_amoled_title">AMOLED Black Mode</string>
-    <string name="sett_amoled_sub">Pure black background to save battery on OLED</string>
     <string name="sett_ui_style_title">Interface Style</string>
     <string name="sett_ui_style_glass">Liquid Glass</string>
     <string name="sett_ui_style_normal">Normal</string>

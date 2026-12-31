@@ -18,8 +18,12 @@
     <!-- Theme -->
     <string name="theme_title">Theme</string>
     <string name="theme_appearance">Appearance</string>
-    <string name="theme_amoled_black">AMOLED Black</string>
     <string name="theme_color_theme">Color theme</string>
+    <string name="theme_joyride">Joyride</string>
+    <string name="theme_joyride_sub">Pure dark &amp; studio light with electric blue accent</string>
+    <string name="theme_dynamic">Dynamic</string>
+    <string name="theme_dynamic_sub">Adapts colors automatically from your wallpaper</string>
+    <string name="theme_dynamic_unsupported">Requires Android 12 or newer</string>
     <string name="dark_mode_dark">Dark</string>
     <string name="dark_mode_light">Light</string>
     <string name="dark_mode_system">System</string>

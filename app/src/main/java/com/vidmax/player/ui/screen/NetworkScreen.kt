@@ -4,6 +4,7 @@ package com.vidmax.player.ui.screen
 import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -61,6 +62,7 @@ import com.vidmax.player.ui.components.RecentStreamLinkRow
 import com.vidmax.player.ui.components.StreamLinkSection
 import com.vidmax.player.ui.components.glassBackdropSource
 import com.vidmax.player.ui.components.rememberGlassBackdrop
+import com.vidmax.player.ui.theme.JoyrideMotion
 import com.vidmax.player.viewmodel.LibraryViewModel
 import com.vidmax.player.viewmodel.NetworkViewModel
 import kotlinx.coroutines.launch
@@ -117,10 +119,12 @@ fun NetworkScreen(libraryViewModel: LibraryViewModel) {
     }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        val conn = currentConnection
         AnimatedContent(
-            targetState = conn?.id,
-            label = "networkContent") {
+            targetState = currentConnection,
+            transitionSpec = { JoyrideMotion.coverSlide(forward = targetState != null) },
+            contentKey = { it?.id },
+            label = "networkContent"
+        ) { conn ->
           if (conn == null) {
             ConnectionsList(
                 connections = connections,
@@ -150,7 +154,12 @@ fun NetworkScreen(libraryViewModel: LibraryViewModel) {
         }
         }
 
-        if (isNetworkSearchOpen) {
+        AnimatedVisibility(
+            visible = isNetworkSearchOpen,
+            enter = JoyrideMotion.horizontalOverlayEnter(),
+            exit = JoyrideMotion.horizontalOverlayExit(),
+            modifier = Modifier.fillMaxSize()
+        ) {
             SearchScreen(
                 scope = SearchScope.NETWORK,
                 viewModel = libraryViewModel,

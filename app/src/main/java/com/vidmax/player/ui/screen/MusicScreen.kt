@@ -17,6 +17,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.EaseInOutSine
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -120,9 +121,16 @@ import com.vidmax.player.ui.components.PrismalLiquidSegmentedBar
 import com.vidmax.player.ui.components.glassBackdropSource
 import com.vidmax.player.ui.components.glassSurfaceBackdrop
 import com.vidmax.player.ui.components.rememberGlassBackdrop
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import com.vidmax.player.ui.theme.JoyrideMotion
+import com.vidmax.player.ui.theme.joyrideBounceClickable
+import com.vidmax.player.ui.theme.joyrideCombinedBounceClickable
 import com.vidmax.player.utils.OfflineArtworkManager
 import com.vidmax.player.viewmodel.LibraryViewModel
 import java.io.File
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
@@ -708,16 +716,20 @@ fun MusicScreen(
                 }
               }
             } else {
-              itemsIndexed(albumsMap.keys.toList()) { _, albumName ->
+              itemsIndexed(albumsMap.keys.toList(), key = { _, name -> "album_$name" }) { _, albumName ->
                 val albumSongs = albumsMap[albumName] ?: emptyList()
                 val firstSong = albumSongs.firstOrNull()
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateItem(
+                            fadeInSpec = tween(200, easing = JoyrideMotion.GlideEasing),
+                            placementSpec = JoyrideMotion.ItemPlacementSpring
+                        )
                         .clip(RoundedCornerShape(14.dp))
                         .background(colors.surfaceVariant.copy(alpha = 0.35f))
-                        .clickable { activeAlbumName = albumName }
+                        .joyrideBounceClickable(pressedScale = 0.975f) { activeAlbumName = albumName }
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                   AlbumThumbnail(
@@ -742,7 +754,10 @@ fun MusicScreen(
                 }
               }
             } else {
-              itemsIndexed(foldersMap.keys.toList().sortedBy { File(it).name.lowercase() }) { _, folderPath ->
+              itemsIndexed(
+                  foldersMap.keys.toList().sortedBy { File(it).name.lowercase() },
+                  key = { _, path -> "folder_$path" }
+              ) { _, folderPath ->
                 val folderSongs = foldersMap[folderPath] ?: emptyList()
                 val firstSong = folderSongs.firstOrNull()
                 val folderName = runCatching { File(folderPath).name }.getOrNull().takeUnless { it.isNullOrBlank() } ?: folderPath
@@ -751,9 +766,13 @@ fun MusicScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateItem(
+                            fadeInSpec = tween(200, easing = JoyrideMotion.GlideEasing),
+                            placementSpec = JoyrideMotion.ItemPlacementSpring
+                        )
                         .clip(RoundedCornerShape(14.dp))
                         .background(colors.surfaceVariant.copy(alpha = 0.35f))
-                        .clickable { activeFolderPath = folderPath }
+                        .joyrideBounceClickable(pressedScale = 0.975f) { activeFolderPath = folderPath }
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                   if (firstSong != null) {
@@ -1414,9 +1433,11 @@ fun AudioCard(
         isPlayingNow -> colors.primary.copy(alpha = 0.08f)
         else -> Color.Transparent
       },
+      animationSpec = JoyrideMotion.ColorGlideSpec,
       label = "audioCardBg")
   val borderColor by animateColorAsState(
       targetValue = if (isSelected || isPlayingNow) colors.primary.copy(alpha = 0.55f) else Color.Transparent,
+      animationSpec = JoyrideMotion.ColorGlideSpec,
       label = "audioCardBorder")
 
   Row(
@@ -1425,7 +1446,7 @@ fun AudioCard(
           .clip(RoundedCornerShape(14.dp))
           .background(backgroundColor)
           .border(width = 1.dp, color = borderColor, shape = RoundedCornerShape(14.dp))
-          .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+          .joyrideCombinedBounceClickable(onClick = onClick, onLongClick = onLongClick)
           .padding(start = 8.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
       verticalAlignment = Alignment.CenterVertically) {
     Box(
@@ -1539,54 +1560,53 @@ fun AudioCard(
   }
 }
 
+/**
+ * GPU-only organic harmonic wave bars inspired by Joyride's VoiceBars.kt
+ * (uses graphicsLayer scaleY anchored at bottom — zero layout passes per frame).
+ */
 @Composable
 fun PlayingEqualizerAnim() {
-  val transition = rememberInfiniteTransition(label = "dj_eq_transition")
-
-  val bar1 by transition.animateFloat(
-      initialValue = 4f,
-      targetValue = 4f,
+  val transition = rememberInfiniteTransition(label = "joyride_voice_bars")
+  val phase by transition.animateFloat(
+      initialValue = 0f,
+      targetValue = 1f,
       animationSpec = infiniteRepeatable(
-          animation = keyframes { durationMillis = 450; 17f at 120 with EaseInOutSine; 9f at 280; 4f at 450 },
-          repeatMode = RepeatMode.Restart),
-      label = "bar1"
+          animation = tween(durationMillis = 1200, easing = LinearEasing),
+          repeatMode = RepeatMode.Restart
+      ),
+      label = "voiceBarPhase"
   )
 
-  val bar2 by transition.animateFloat(
-      initialValue = 5f,
-      targetValue = 5f,
-      animationSpec = infiniteRepeatable(
-          animation = keyframes { durationMillis = 350; 15f at 90 with EaseInOutSine; 6f at 220; 5f at 350 },
-          repeatMode = RepeatMode.Restart),
-      label = "bar2"
-  )
-
-  val bar3 by transition.animateFloat(
-      initialValue = 4f,
-      targetValue = 4f,
-      animationSpec = infiniteRepeatable(
-          animation = keyframes { durationMillis = 500; 18f at 150 with EaseInOutSine; 11f at 320; 4f at 500 },
-          repeatMode = RepeatMode.Restart),
-      label = "bar3"
-  )
-
-  val bar4 by transition.animateFloat(
-      initialValue = 4f,
-      targetValue = 4f,
-      animationSpec = infiniteRepeatable(
-          animation = keyframes { durationMillis = 400; 14f at 100 with EaseInOutSine; 7f at 240; 4f at 400 },
-          repeatMode = RepeatMode.Restart),
-      label = "bar4"
-  )
+  val barSpecs = remember {
+    listOf(
+        Triple(1f, 0.0f, 0.25f),
+        Triple(2f, 1.3f, 0.30f),
+        Triple(1f, 2.5f, 0.22f),
+        Triple(2f, 3.8f, 0.28f),
+    )
+  }
 
   Row(
       modifier = Modifier.height(18.dp),
       horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-      verticalAlignment = Alignment.Bottom) {
-    Box(modifier = Modifier.width(3.dp).height(bar1.dp).background(Color.White, RoundedCornerShape(2.dp)))
-    Box(modifier = Modifier.width(3.dp).height(bar2.dp).background(Color.White, RoundedCornerShape(2.dp)))
-    Box(modifier = Modifier.width(3.dp).height(bar3.dp).background(Color.White, RoundedCornerShape(2.dp)))
-    Box(modifier = Modifier.width(3.dp).height(bar4.dp).background(Color.White, RoundedCornerShape(2.dp)))
+      verticalAlignment = Alignment.Bottom
+  ) {
+    barSpecs.forEach { (freq, offset, floor) ->
+      Box(
+          modifier = Modifier
+              .width(3.dp)
+              .height(18.dp)
+              .graphicsLayer {
+                val angle = phase * 2.0 * PI * freq + offset
+                val secondary = 0.5 + 0.5 * sin(angle * 1.5 - offset * 0.6)
+                val primary = 0.5 + 0.5 * sin(angle)
+                val amplitude = (floor + (1f - floor) * (0.65 * primary + 0.35 * secondary)).toFloat()
+                transformOrigin = TransformOrigin(0.5f, 1f)
+                scaleY = amplitude.coerceIn(0.22f, 1f)
+              }
+              .background(Color.White, RoundedCornerShape(2.dp))
+      )
+    }
   }
 }
 
