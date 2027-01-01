@@ -90,10 +90,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vidmax.player.R
+import com.vidmax.player.ui.components.GlassEdgeStrokes
+import com.vidmax.player.ui.components.GlassMorphHeroButton
+import com.vidmax.player.ui.components.glassBackdropSource
+import com.vidmax.player.ui.components.glassSurfaceBackdrop
+import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.viewmodel.LibraryViewModel
 import com.vidmax.player.viewmodel.LoopMode
 import java.io.File
@@ -260,6 +266,8 @@ fun ModernPlayerScreen(
         confirmButton = { TextButton(onClick = { showTimerDialog = false }) { Text(stringResource(R.string.mpscr_close)) } })
   }
 
+  val backdrop = rememberGlassBackdrop(Color.Black)
+
   // MAIN LAYOUT
   Box(
       modifier =
@@ -289,30 +297,35 @@ fun ModernPlayerScreen(
                       }
                     })
               }) {
-        // 🔥 HEAVILY BLURRED BACKGROUND
-        Crossfade(targetState = albumArtBitmap, animationSpec = tween(800), label = "bgFade") { bmp
-          ->
-          if (bmp != null) {
-            Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier =
-                    Modifier.fillMaxSize().blur(radius = 120.dp).graphicsLayer { alpha = 0.4f })
-          } else {
-            Box(modifier = Modifier.fillMaxSize().background(Color(0xFF121212)))
+        // Sibling Layer 1: Recorded blurred artwork + gradient backdrop for Prismal Liquid Glass
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .glassBackdropSource(backdrop)) {
+          Crossfade(targetState = albumArtBitmap, animationSpec = tween(800), label = "bgFade") { bmp ->
+            if (bmp != null) {
+              Image(
+                  bitmap = bmp.asImageBitmap(),
+                  contentDescription = null,
+                  contentScale = ContentScale.Crop,
+                  modifier =
+                      Modifier.fillMaxSize().blur(radius = 120.dp).graphicsLayer { alpha = 0.4f })
+            } else {
+              Box(modifier = Modifier.fillMaxSize().background(Color(0xFF121212)))
+            }
           }
+
+          // Gradient Overlay for better text visibility
+          Box(
+              modifier =
+                  Modifier.fillMaxSize()
+                      .background(
+                          androidx.compose.ui.graphics.Brush.verticalGradient(
+                              listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f)))))
         }
 
-        // Gradient Overlay for better text visibility
-        Box(
-            modifier =
-                Modifier.fillMaxSize()
-                    .background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f)))))
-
-        // FOREGROUND
+        // Sibling Layer 2: FOREGROUND
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -325,8 +338,14 @@ fun ModernPlayerScreen(
                     Box(
                         modifier =
                             Modifier.size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.2f))
+                                .glassSurfaceBackdrop(
+                                    backdrop = backdrop,
+                                    isDark = true,
+                                    fallbackColor = Color.White.copy(alpha = 0.2f),
+                                    cornerRadius = Dp.Unspecified,
+                                    blurRadius = 14.dp,
+                                    stroke = GlassEdgeStrokes.CapsuleDark,
+                                    glossAlpha = 0.90f)
                                 .clickable { onBack() },
                         contentAlignment = Alignment.Center) {
                           Icon(
@@ -347,8 +366,14 @@ fun ModernPlayerScreen(
                       Box(
                           modifier =
                               Modifier.size(48.dp)
-                                  .clip(CircleShape)
-                                  .background(Color.White.copy(alpha = 0.2f))
+                                  .glassSurfaceBackdrop(
+                                      backdrop = backdrop,
+                                      isDark = true,
+                                      fallbackColor = Color.White.copy(alpha = 0.2f),
+                                      cornerRadius = Dp.Unspecified,
+                                      blurRadius = 14.dp,
+                                      stroke = GlassEdgeStrokes.CapsuleDark,
+                                      glossAlpha = 0.90f)
                                   .clickable { viewModel.toggleFavorite(currentPath) },
                           contentAlignment = Alignment.Center) {
                             Crossfade(targetState = isFavorite, label = "fav") { fav ->
@@ -367,8 +392,14 @@ fun ModernPlayerScreen(
                         Box(
                             modifier =
                                 Modifier.size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.2f))
+                                    .glassSurfaceBackdrop(
+                                        backdrop = backdrop,
+                                        isDark = true,
+                                        fallbackColor = Color.White.copy(alpha = 0.2f),
+                                        cornerRadius = Dp.Unspecified,
+                                        blurRadius = 14.dp,
+                                        stroke = GlassEdgeStrokes.CapsuleDark,
+                                        glossAlpha = 0.90f)
                                     .clickable { showMoreMenu = true },
                             contentAlignment = Alignment.Center) {
                               Icon(
@@ -595,13 +626,14 @@ fun ModernPlayerScreen(
                         }
 
                     // Play Button (Large White Circle)
-                    Box(
-                        modifier =
-                            Modifier.size(80.dp)
-                                .clip(CircleShape)
-                                .background(Color.White)
-                                .clickable { viewModel.toggleAudio() },
-                        contentAlignment = Alignment.Center) {
+                    GlassMorphHeroButton(
+                        backdrop = backdrop,
+                        onClick = { viewModel.toggleAudio() },
+                        cornerRadius = 40.dp,
+                        accentColor = Color.White,
+                        contentDescription = "Play/Pause",
+                        modifier = Modifier.width(80.dp),
+                        height = 80.dp) {
                           Icon(
                               painterResource(
                                   if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
@@ -690,8 +722,14 @@ fun ModernPlayerScreen(
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 80.dp)) {
               Box(
                   modifier =
-                      Modifier.clip(RoundedCornerShape(24.dp))
-                          .background(Color.Black.copy(alpha = 0.7f))
+                      Modifier.glassSurfaceBackdrop(
+                              backdrop = backdrop,
+                              isDark = true,
+                              fallbackColor = Color.Black.copy(alpha = 0.7f),
+                              cornerRadius = 24.dp,
+                              blurRadius = 16.dp,
+                              stroke = GlassEdgeStrokes.ControlDark,
+                              glossAlpha = 0.95f)
                           .padding(horizontal = 24.dp, vertical = 12.dp),
                   contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {

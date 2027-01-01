@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -100,6 +99,14 @@ import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vidmax.player.R
+import com.vidmax.player.ui.components.GlassActionGroupPill
+import com.vidmax.player.ui.components.GlassCircleButton
+import com.vidmax.player.ui.components.GlassEdgeStrokes
+import com.vidmax.player.ui.components.GlassMorphHeroButton
+import com.vidmax.player.ui.components.GlassSquircleDockButton
+import com.vidmax.player.ui.components.glassBackdropSource
+import com.vidmax.player.ui.components.glassSurfaceBackdrop
+import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.viewmodel.LibraryViewModel
 import com.vidmax.player.viewmodel.LoopMode
 import java.io.File
@@ -269,6 +276,8 @@ fun WavyPlayerScreen(
         confirmButton = { TextButton(onClick = { showTimerDialog = false }) { Text(stringResource(R.string.player_close)) } })
   }
 
+  val backdrop = rememberGlassBackdrop(MaterialTheme.colorScheme.surface)
+
   // Main Layout Box (Handles Gestures)
   Box(
       modifier =
@@ -297,22 +306,29 @@ fun WavyPlayerScreen(
                   }
                 })
           }) {
-        // BLURRED BACKGROUND
-        Crossfade(targetState = albumArtBitmap, animationSpec = tween(600), label = "bgFade") { bmp
-          ->
-          if (bmp != null) {
-            Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier =
-                    Modifier.fillMaxSize().blur(radius = 80.dp).graphicsLayer { alpha = 0.12f })
-          } else {
-            Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+        // Sibling Layer 1: Recorded blurred artwork backdrop for Prismal Liquid Glass
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface)
+                .glassBackdropSource(backdrop)) {
+          Crossfade(targetState = albumArtBitmap, animationSpec = tween(600), label = "bgFade") { bmp ->
+            if (bmp != null) {
+              Image(
+                  bitmap = bmp.asImageBitmap(),
+                  contentDescription = null,
+                  contentScale = ContentScale.Crop,
+                  modifier =
+                      Modifier.fillMaxSize()
+                          .blur(radius = 80.dp)
+                          .graphicsLayer { alpha = if (backdrop.glassEnabled) 0.24f else 0.12f })
+            } else {
+              Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+            }
           }
         }
 
-        // FOREGROUND CONTENT
+        // Sibling Layer 2: FOREGROUND CONTENT
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -321,16 +337,20 @@ fun WavyPlayerScreen(
                   modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                      Icon(
-                          ImageVector.vectorResource(R.drawable.ic_tabler_chevron_down),
-                          "Back",
-                          tint = MaterialTheme.colorScheme.onSurface,
-                          modifier = Modifier.size(32.dp))
-                    }
+                    GlassCircleButton(
+                        backdrop = backdrop,
+                        onClick = onBack,
+                        contentDescription = "Back",
+                        size = 44.dp) {
+                          Icon(
+                              ImageVector.vectorResource(R.drawable.ic_tabler_chevron_down),
+                              null,
+                              tint = MaterialTheme.colorScheme.onSurface,
+                              modifier = Modifier.size(26.dp))
+                        }
 
-                    // Grouping Boost, Share and 3-dot Menu together
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Grouping Boost, Share and 3-dot Menu together in a Liquid Glass pill
+                    GlassActionGroupPill(backdrop = backdrop, height = 44.dp) {
                       // 🚀 Sound Boost
                       IconButton(
                           onClick = {
@@ -342,14 +362,15 @@ fun WavyPlayerScreen(
                                   context.getString(R.string.player_boost_off)
                                 }
                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                          }) {
+                          },
+                          modifier = Modifier.size(38.dp)) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_tabler_volume),
                                 contentDescription = "Boost",
                                 tint =
                                     if (isAudioBoosted) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(24.dp))
+                                modifier = Modifier.size(22.dp))
                           }
 
                       // 🎵 Share Button
@@ -371,22 +392,23 @@ fun WavyPlayerScreen(
                                       context, context.getString(R.string.player_share_failed), Toast.LENGTH_SHORT)
                                   .show()
                             }
-                          }) {
+                          },
+                          modifier = Modifier.size(38.dp)) {
                             Icon(
                                 ImageVector.vectorResource(R.drawable.ic_tabler_share),
                                 contentDescription = "Share",
                                 tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(24.dp))
+                                modifier = Modifier.size(20.dp))
                           }
 
                       // 3-dot Dropdown Menu
                       Box {
-                        IconButton(onClick = { showMoreMenu = true }) {
+                        IconButton(onClick = { showMoreMenu = true }, modifier = Modifier.size(38.dp)) {
                           Icon(
                               ImageVector.vectorResource(R.drawable.ic_tabler_dots_vertical),
                               "Menu",
                               tint = MaterialTheme.colorScheme.onSurface,
-                              modifier = Modifier.size(24.dp))
+                              modifier = Modifier.size(22.dp))
                         }
                         DropdownMenu(
                             expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
@@ -635,49 +657,46 @@ fun WavyPlayerScreen(
                   modifier = Modifier.fillMaxWidth(),
                   horizontalArrangement = Arrangement.Center,
                   verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier =
-                            Modifier.size(72.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { viewModel.playPreviousAudio() },
-                        contentAlignment = Alignment.Center) {
+                    GlassCircleButton(
+                        backdrop = backdrop,
+                        onClick = { viewModel.playPreviousAudio() },
+                        contentDescription = "Previous",
+                        size = 72.dp) {
                           Icon(
                               painterResource(id = R.drawable.ic_tabler_player_skip_back),
-                              "Previous",
+                              null,
                               tint = MaterialTheme.colorScheme.onSurface,
                               modifier = Modifier.size(28.dp))
                         }
 
                     Spacer(modifier = Modifier.width(16.dp))
 
-                    Box(
-                        modifier =
-                            Modifier.size(width = 84.dp, height = 80.dp)
-                                .clip(RoundedCornerShape(32.dp))
-                                .background(MaterialTheme.colorScheme.primary)
-                                .clickable { viewModel.toggleAudio() },
-                        contentAlignment = Alignment.Center) {
+                    GlassMorphHeroButton(
+                        backdrop = backdrop,
+                        onClick = { viewModel.toggleAudio() },
+                        cornerRadius = 32.dp,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        contentDescription = "Play/Pause",
+                        modifier = Modifier.width(84.dp),
+                        height = 80.dp) {
                           Icon(
                               painterResource(
                                   id = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
-                              "Play/Pause",
+                              null,
                               tint = MaterialTheme.colorScheme.onPrimary,
                               modifier = Modifier.size(36.dp))
                         }
 
                     Spacer(modifier = Modifier.width(16.dp))
 
-                    Box(
-                        modifier =
-                            Modifier.size(72.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { viewModel.playNextAudio() },
-                        contentAlignment = Alignment.Center) {
+                    GlassCircleButton(
+                        backdrop = backdrop,
+                        onClick = { viewModel.playNextAudio() },
+                        contentDescription = "Next",
+                        size = 72.dp) {
                           Icon(
                               painterResource(id = R.drawable.ic_tabler_player_skip_forward),
-                              "Next",
+                              null,
                               tint = MaterialTheme.colorScheme.onSurface,
                               modifier = Modifier.size(28.dp))
                         }
@@ -691,16 +710,20 @@ fun WavyPlayerScreen(
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically) {
                     // Shuffle Circle
-                    Box(
-                        modifier =
-                            Modifier.size(64.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { viewModel.toggleShuffle() },
-                        contentAlignment = Alignment.Center) {
+                    GlassSquircleDockButton(
+                        backdrop = backdrop,
+                        onClick = { viewModel.toggleShuffle() },
+                        active = isShuffleEnabled,
+                        activeTint = MaterialTheme.colorScheme.primary,
+                        normalActiveBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                        normalInactiveBg = MaterialTheme.colorScheme.surfaceVariant,
+                        contentDescription = "Shuffle",
+                        modifier = Modifier.size(64.dp),
+                        height = 64.dp,
+                        cornerRadius = 32.dp) {
                           Icon(
                               painterResource(id = R.drawable.ic_tabler_arrows_shuffle),
-                              "Shuffle",
+                              null,
                               tint =
                                   if (isShuffleEnabled) MaterialTheme.colorScheme.primary
                                   else MaterialTheme.colorScheme.onSurface,
@@ -708,57 +731,70 @@ fun WavyPlayerScreen(
                         }
 
                     // Repeat Circle
-                    Box(
-                        modifier =
-                            Modifier.size(64.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { viewModel.toggleRepeat() },
-                        contentAlignment = Alignment.Center) {
+                    val repeatActive = repeatMode != LoopMode.NONE
+                    GlassSquircleDockButton(
+                        backdrop = backdrop,
+                        onClick = { viewModel.toggleRepeat() },
+                        active = repeatActive,
+                        activeTint = MaterialTheme.colorScheme.primary,
+                        normalActiveBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                        normalInactiveBg = MaterialTheme.colorScheme.surfaceVariant,
+                        contentDescription = "Repeat",
+                        modifier = Modifier.size(64.dp),
+                        height = 64.dp,
+                        cornerRadius = 32.dp) {
                           val iconRes =
                               when (repeatMode) {
                                 LoopMode.ONE -> R.drawable.ic_tabler_repeat_once
                                 else -> R.drawable.ic_tabler_repeat
                               }
                           val iconTint =
-                              if (repeatMode == LoopMode.NONE) MaterialTheme.colorScheme.onSurface
+                              if (!repeatActive) MaterialTheme.colorScheme.onSurface
                               else MaterialTheme.colorScheme.primary
                           Icon(
                               painterResource(id = iconRes),
-                              "Repeat",
+                              null,
                               tint = iconTint,
                               modifier = Modifier.size(26.dp))
                         }
 
                     // Queue Circle
-                    Box(
-                        modifier =
-                            Modifier.size(64.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { showQueueSheet = true },
-                        contentAlignment = Alignment.Center) {
+                    GlassSquircleDockButton(
+                        backdrop = backdrop,
+                        onClick = { showQueueSheet = true },
+                        active = false,
+                        activeTint = MaterialTheme.colorScheme.primary,
+                        normalActiveBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                        normalInactiveBg = MaterialTheme.colorScheme.surfaceVariant,
+                        contentDescription = "Queue",
+                        modifier = Modifier.size(64.dp),
+                        height = 64.dp,
+                        cornerRadius = 32.dp) {
                           Icon(
                               ImageVector.vectorResource(R.drawable.ic_tabler_menu_2),
-                              "Queue",
+                              null,
                               tint = MaterialTheme.colorScheme.onSurface,
                               modifier = Modifier.size(26.dp))
                         }
 
                     // Favorite Circle
-                    Box(
-                        modifier =
-                            Modifier.size(64.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { viewModel.toggleFavorite(currentPath) },
-                        contentAlignment = Alignment.Center) {
+                    GlassSquircleDockButton(
+                        backdrop = backdrop,
+                        onClick = { viewModel.toggleFavorite(currentPath) },
+                        active = isFavorite,
+                        activeTint = Color.Red,
+                        normalActiveBg = Color.Red.copy(alpha = 0.16f),
+                        normalInactiveBg = MaterialTheme.colorScheme.surfaceVariant,
+                        contentDescription = "Favorite",
+                        modifier = Modifier.size(64.dp),
+                        height = 64.dp,
+                        cornerRadius = 32.dp) {
                           Crossfade(targetState = isFavorite, label = "fav") { fav ->
                             Icon(
                                 imageVector =
                                     if (fav) ImageVector.vectorResource(R.drawable.ic_tabler_heart_filled)
                                     else ImageVector.vectorResource(R.drawable.ic_tabler_heart),
-                                contentDescription = "Favorite",
+                                contentDescription = null,
                                 tint = if (fav) Color.Red else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(26.dp))
                           }
@@ -777,8 +813,14 @@ fun WavyPlayerScreen(
               val maxProgress = if (isAudioBoosted) 2.0f else 1.0f
               Box(
                   modifier =
-                      Modifier.clip(RoundedCornerShape(24.dp))
-                          .background(Color.Black.copy(alpha = 0.6f))
+                      Modifier.glassSurfaceBackdrop(
+                              backdrop = backdrop,
+                              isDark = true,
+                              fallbackColor = Color.Black.copy(alpha = 0.6f),
+                              cornerRadius = 24.dp,
+                              blurRadius = 16.dp,
+                              stroke = GlassEdgeStrokes.ControlDark,
+                              glossAlpha = 0.95f)
                           .padding(horizontal = 24.dp, vertical = 12.dp),
                   contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {

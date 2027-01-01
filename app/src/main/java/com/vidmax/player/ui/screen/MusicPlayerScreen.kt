@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,7 +56,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -63,7 +63,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -72,7 +71,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -84,16 +82,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -121,6 +114,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -145,6 +139,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
@@ -154,9 +149,18 @@ import com.bumptech.glide.signature.ObjectKey
 import com.vidmax.player.R
 import com.vidmax.player.data.model.AudioItem
 import com.vidmax.player.ui.components.ArtworkVisualTheme
+import com.vidmax.player.ui.components.GlassBackdropState
+import com.vidmax.player.ui.components.GlassCircleButton
+import com.vidmax.player.ui.components.GlassEdgeStrokes
+import com.vidmax.player.ui.components.GlassMorphHeroButton
+import com.vidmax.player.ui.components.GlassPillChip
+import com.vidmax.player.ui.components.GlassSquircleDockButton
+import com.vidmax.player.ui.components.PrismalLiquidSegmentedBar
+import com.vidmax.player.ui.components.glassBackdropSource
+import com.vidmax.player.ui.components.glassSurfaceBackdrop
+import com.vidmax.player.ui.components.rememberGlassBackdrop
 import com.vidmax.player.ui.components.rememberOfflineArtworkVisualTheme
 import com.vidmax.player.ui.theme.VidMaxMotion
-import com.vidmax.player.ui.theme.vidmaxPressScale
 import com.vidmax.player.utils.OfflineArtworkManager
 import com.vidmax.player.viewmodel.AudioEqState
 import com.vidmax.player.viewmodel.LibraryViewModel
@@ -701,9 +705,14 @@ fun DefaultPlayerUI(
 
   val artTheme = rememberOfflineArtworkVisualTheme(currentPath, artByteArray)
   val palette = rememberOfflinePlayerPalette(artTheme)
+  val backdrop = rememberGlassBackdrop(palette.background)
   val animBgPrimary by animateColorAsState(palette.auroraPrimary, tween(500), label = "mpsBgPrimary")
   val animBgSecondary by animateColorAsState(palette.auroraSecondary, tween(500), label = "mpsBgSecondary")
   val animAccent by animateColorAsState(palette.accent, tween(400), label = "mpsAccent")
+
+  BackHandler(enabled = activeStage != OfflinePlayerStage.PLAYER) {
+    activeStage = OfflinePlayerStage.PLAYER
+  }
 
   // Delete launcher
   val deleteLauncher = rememberLauncherForActivityResult(
@@ -769,39 +778,78 @@ fun DefaultPlayerUI(
   val timerActive = timerRemainingSeconds > 0 || sleepAtEndOfTrack
   val abActive = abLoopStartMs != null
 
-  // ── ROOT CONTAINER WITH ADAPTIVE M3 AMBIENT BACKDROP ─────────────────────
+  // ── ROOT CONTAINER WITH ADAPTIVE AMBIENT BACKDROP (GLASS SOURCE + FOREGROUND) ─
   Box(
       modifier = Modifier
           .fillMaxSize()
           .background(palette.background)
   ) {
-    // Subtle artwork-derived blurred ambient layer (respects dark/AMOLED & light modes)
-    val blurredBmp = artTheme.blurredBitmap
-    if (blurredBmp != null) {
-      Image(
-          bitmap = blurredBmp,
-          contentDescription = null,
-          contentScale = ContentScale.Crop,
-          filterQuality = FilterQuality.High,
-          modifier = Modifier
-              .fillMaxSize()
-              .scale(1.25f)
-              .alpha(palette.blurredAlpha)
-      )
-    }
+    // Sibling Layer 1: Recorded adaptive blurred artwork + aurora backdrop for Prismal Liquid Glass
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    0.0f to animBgPrimary.copy(alpha = if (palette.isDark) 0.42f else 0.36f),
-                    0.42f to animBgSecondary.copy(alpha = if (palette.isDark) 0.24f else 0.16f),
-                    0.78f to palette.background.copy(alpha = if (palette.isDark) 0.90f else 0.94f),
-                    1.0f to palette.background,
-                )
-            )
-    )
+            .background(palette.background)
+            .clipToBounds()
+            .glassBackdropSource(backdrop)
+    ) {
+      val blurredBmp = artTheme.blurredBitmap
+      if (blurredBmp != null) {
+        Image(
+            bitmap = blurredBmp,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            filterQuality = FilterQuality.High,
+            modifier = Modifier
+                .fillMaxSize()
+                .scale(1.28f)
+                .alpha(if (backdrop.glassEnabled) (palette.blurredAlpha + 0.08f) else palette.blurredAlpha)
+        )
+      }
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    animBgPrimary.copy(alpha = if (palette.isDark) 0.44f else 0.34f),
+                    Color.Transparent,
+                ),
+                center = Offset(w * 0.25f, h * 0.24f),
+                radius = w * 0.85f,
+            ),
+            radius = w * 0.85f,
+            center = Offset(w * 0.25f, h * 0.24f),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    animBgSecondary.copy(alpha = if (palette.isDark) 0.36f else 0.24f),
+                    Color.Transparent,
+                ),
+                center = Offset(w * 0.78f, h * 0.68f),
+                radius = w * 0.80f,
+            ),
+            radius = w * 0.80f,
+            center = Offset(w * 0.78f, h * 0.68f),
+        )
+      }
+      val veil78 = if (backdrop.glassEnabled) 0.72f else if (palette.isDark) 0.90f else 0.94f
+      val veil100 = if (backdrop.glassEnabled) 0.84f else 1.0f
+      Box(
+          modifier = Modifier
+              .fillMaxSize()
+              .background(
+                  Brush.verticalGradient(
+                      0.0f to animBgPrimary.copy(alpha = if (palette.isDark) 0.36f else 0.30f),
+                      0.42f to animBgSecondary.copy(alpha = if (palette.isDark) 0.22f else 0.14f),
+                      0.78f to palette.background.copy(alpha = veil78),
+                      1.0f to palette.background.copy(alpha = veil100),
+                  )
+              )
+      )
+    }
 
+    // Sibling Layer 2: Foreground Player Shell (refracts Layer 1 in Liquid Glass mode)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -820,17 +868,16 @@ fun DefaultPlayerUI(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
       ) {
-        FilledTonalIconButton(
+        GlassCircleButton(
+            backdrop = backdrop,
             onClick = onBack,
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = palette.surfaceContainerHigh.copy(alpha = 0.85f),
-                contentColor = palette.onSurface
-            ),
-            modifier = Modifier.size(44.dp)
+            contentDescription = stringResource(R.string.sett_cd_back),
+            size = 44.dp,
         ) {
           Icon(
               imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_chevron_down),
-              contentDescription = stringResource(R.string.sett_cd_back),
+              contentDescription = null,
+              tint = palette.onSurface,
               modifier = Modifier.size(24.dp)
           )
         }
@@ -857,17 +904,16 @@ fun DefaultPlayerUI(
           )
         }
 
-        FilledTonalIconButton(
+        GlassCircleButton(
+            backdrop = backdrop,
             onClick = { showOptionsSheet = true },
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = palette.surfaceContainerHigh.copy(alpha = 0.85f),
-                contentColor = palette.onSurface
-            ),
-            modifier = Modifier.size(44.dp)
+            contentDescription = stringResource(R.string.mps_options_title),
+            size = 44.dp,
         ) {
           Icon(
               imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_dots_vertical),
-              contentDescription = stringResource(R.string.mps_options_title),
+              contentDescription = null,
+              tint = palette.onSurface,
               modifier = Modifier.size(22.dp)
           )
         }
@@ -878,6 +924,7 @@ fun DefaultPlayerUI(
       // ── 3-STAGE SEGMENTED SWITCHER (Player | Lyrics | Queue) ────────────────
       OfflineStageSwitcher(
           activeStage = activeStage,
+          backdrop = backdrop,
           palette = palette,
           accentColor = animAccent,
           onSelect = { activeStage = it },
@@ -916,6 +963,7 @@ fun DefaultPlayerUI(
                 artByteArray = artByteArray,
                 isArtLoaded = isArtLoaded,
                 qualityInfo = qualityInfo,
+                backdrop = backdrop,
                 palette = palette,
                 accentColor = animAccent,
                 abLoopStartMs = abLoopStartMs,
@@ -953,6 +1001,7 @@ fun DefaultPlayerUI(
                 lyricsData = lyricsData,
                 isLoading = isLoadingLyrics,
                 currentPositionMs = currentPosition,
+                backdrop = backdrop,
                 palette = palette,
                 accentColor = animAccent,
                 onSeekTo = { pos -> viewModel.seekAudio(pos) },
@@ -972,6 +1021,7 @@ fun DefaultPlayerUI(
             OfflineQueueStageView(
                 queueList = offlineQueueList,
                 currentQueueIndex = currentQueueIndex,
+                backdrop = backdrop,
                 palette = palette,
                 accentColor = animAccent,
                 formatDurationFn = { ms -> viewModel.formatDuration(ms) },
@@ -1390,6 +1440,7 @@ fun DefaultPlayerUI(
 @Composable
 private fun OfflineStageSwitcher(
     activeStage: OfflinePlayerStage,
+    backdrop: GlassBackdropState,
     palette: OfflinePlayerPalette,
     accentColor: Color,
     onSelect: (OfflinePlayerStage) -> Unit,
@@ -1402,54 +1453,36 @@ private fun OfflineStageSwitcher(
   )
   val selectedIndex = items.indexOfFirst { it.first == activeStage }.coerceAtLeast(0)
 
-  BoxWithConstraints(
-      modifier = modifier
-          .height(42.dp)
-          .clip(CircleShape)
-          .background(palette.surfaceContainerHigh.copy(alpha = 0.85f))
-          .padding(4.dp)
-  ) {
-    val tabWidth = maxWidth / items.size
-    val indicatorOffset by animateDpAsState(
-        targetValue = tabWidth * selectedIndex,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-        label = "stageIndicator"
+  PrismalLiquidSegmentedBar(
+      backdrop = backdrop,
+      segmentCount = items.size,
+      selectedIndex = selectedIndex,
+      onSelected = { idx ->
+        onSelect(items.getOrElse(idx) { items.first() }.first)
+      },
+      height = 42.dp,
+      modifier = modifier,
+  ) { index, isSelected ->
+    val label = items[index].second
+    val tint by animateColorAsState(
+        targetValue = when {
+          isSelected && backdrop.glassEnabled -> palette.onSurface
+          isSelected -> accentColor
+          else -> palette.onSurfaceVariant
+        },
+        animationSpec = tween(180),
+        label = "stageTint"
     )
-    Box(
-        modifier = Modifier
-            .offset(x = indicatorOffset)
-            .width(tabWidth)
-            .fillMaxHeight()
-            .clip(CircleShape)
-            .background(accentColor.copy(alpha = if (palette.isDark) 0.24f else 0.18f))
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+        color = tint,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 6.dp),
     )
-    Row(modifier = Modifier.fillMaxSize()) {
-      items.forEach { (stage, label) ->
-        val selected = stage == activeStage
-        val tint by animateColorAsState(
-            targetValue = if (selected) accentColor else palette.onSurfaceVariant,
-            animationSpec = tween(180),
-            label = "stageTint"
-        )
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(CircleShape)
-                .clickable { onSelect(stage) },
-            contentAlignment = Alignment.Center
-        ) {
-          Text(
-              text = label,
-              style = MaterialTheme.typography.labelLarge,
-              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-              color = tint,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-          )
-        }
-      }
-    }
   }
 }
 
@@ -1469,6 +1502,7 @@ private fun OfflinePlayerStageView(
     artByteArray: ByteArray?,
     isArtLoaded: Boolean,
     qualityInfo: AudioQualityInfo?,
+    backdrop: GlassBackdropState,
     palette: OfflinePlayerPalette,
     accentColor: Color,
     abLoopStartMs: Long?,
@@ -1500,6 +1534,7 @@ private fun OfflinePlayerStageView(
   val coroutineScope = rememberCoroutineScope()
   var doubleTapHint by remember { mutableStateOf<String?>(null) }
   var swipeAccum by remember { mutableFloatStateOf(0f) }
+  val artOverlayBackdrop = rememberGlassBackdrop(palette.surfaceContainerHigh)
 
   val baseScale by animateFloatAsState(
       targetValue = if (isPlaying) 1.0f else 0.90f,
@@ -1564,57 +1599,88 @@ private fun OfflinePlayerStageView(
             },
         contentAlignment = Alignment.Center
     ) {
-      Crossfade(targetState = currentPath, label = "offlineArtCrossfade") { pathKey ->
-        if (isArtLoaded && artByteArray != null) {
-          GlideImage(
-              model = artByteArray,
-              contentDescription = title,
-              contentScale = ContentScale.Crop,
-              modifier = Modifier.fillMaxSize()
-          ) { req ->
-            req.diskCacheStrategy(DiskCacheStrategy.ALL)
-                .signature(ObjectKey(pathKey))
-                .override(600)
-          }
-        } else {
-          Box(
-              modifier = Modifier
-                  .fillMaxSize()
-                  .background(
-                      Brush.linearGradient(
-                          listOf(
-                              palette.surfaceContainerHigh,
-                              palette.accentContainer.copy(alpha = 0.65f)
-                          )
-                      )
-                  ),
-              contentAlignment = Alignment.Center
-          ) {
-            Icon(
-                imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_music),
-                contentDescription = null,
-                tint = accentColor.copy(alpha = 0.65f),
-                modifier = Modifier.size(92.dp)
-            )
+      // Sibling 1 inside artwork card: captured for overlay pills to refract real artwork
+      Box(
+          modifier = Modifier
+              .fillMaxSize()
+              .glassBackdropSource(artOverlayBackdrop)
+      ) {
+        Crossfade(targetState = currentPath, label = "offlineArtCrossfade") { pathKey ->
+          if (isArtLoaded && artByteArray != null) {
+            GlideImage(
+                model = artByteArray,
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            ) { req ->
+              req.diskCacheStrategy(DiskCacheStrategy.ALL)
+                  .signature(ObjectKey(pathKey))
+                  .override(600)
+            }
+          } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                palette.surfaceContainerHigh,
+                                palette.accentContainer.copy(alpha = 0.65f)
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+              Icon(
+                  imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_music),
+                  contentDescription = null,
+                  tint = accentColor.copy(alpha = 0.65f),
+                  modifier = Modifier.size(92.dp)
+              )
+            }
           }
         }
       }
 
-      // Audio Quality Badge Pill
+      // Luminous glass inner rim on artwork frame
+      Box(
+          modifier = Modifier
+              .matchParentSize()
+              .border(
+                  width = 1.dp,
+                  brush = Brush.linearGradient(
+                      colors = listOf(
+                          Color.White.copy(alpha = if (palette.isDark) 0.28f else 0.56f),
+                          Color.White.copy(alpha = 0.05f),
+                          accentColor.copy(alpha = 0.22f),
+                      )
+                  ),
+                  shape = RoundedCornerShape(32.dp),
+              )
+      )
+
+      // Audio Quality Badge Pill (Liquid Glass over artwork / dark pill in Normal mode)
       qualityInfo?.let { info ->
-        Surface(
-            color = Color.Black.copy(alpha = 0.56f),
-            shape = CircleShape,
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(14.dp)
+                .glassSurfaceBackdrop(
+                    backdrop = artOverlayBackdrop,
+                    isDark = true,
+                    fallbackColor = Color.Black.copy(alpha = 0.56f),
+                    cornerRadius = Dp.Unspecified,
+                    blurRadius = 12.dp,
+                    stroke = GlassEdgeStrokes.CapsuleDark,
+                    glossAlpha = 0.90f,
+                )
+                .padding(horizontal = 10.dp, vertical = 4.dp)
         ) {
           Text(
               text = info.badgeText(),
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.SemiBold,
               color = Color.White,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
           )
         }
       }
@@ -1625,16 +1691,24 @@ private fun OfflinePlayerStageView(
           enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.85f),
           exit = fadeOut(tween(220)) + scaleOut(targetScale = 0.9f),
       ) {
-        Surface(
-            color = Color.Black.copy(alpha = 0.68f),
-            shape = CircleShape
+        Box(
+            modifier = Modifier
+                .glassSurfaceBackdrop(
+                    backdrop = artOverlayBackdrop,
+                    isDark = true,
+                    fallbackColor = Color.Black.copy(alpha = 0.68f),
+                    cornerRadius = Dp.Unspecified,
+                    blurRadius = 14.dp,
+                    stroke = GlassEdgeStrokes.CapsuleDark,
+                    glossAlpha = 0.95f,
+                )
+                .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
           Text(
               text = doubleTapHint.orEmpty(),
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
               color = Color.White,
-              modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
           )
         }
       }
@@ -1642,7 +1716,7 @@ private fun OfflinePlayerStageView(
 
     Spacer(modifier = Modifier.weight(0.7f))
 
-    // ── Song Title, Artist & Tonal Action Buttons ───────────────────────────
+    // ── Song Title, Artist & Liquid Glass Action Buttons ────────────────────
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -1670,31 +1744,29 @@ private fun OfflinePlayerStageView(
       }
 
       Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        FilledTonalIconButton(
+        GlassCircleButton(
+            backdrop = backdrop,
             onClick = onAddToPlaylist,
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = palette.surfaceContainerHigh,
-                contentColor = palette.onSurface
-            ),
-            modifier = Modifier.size(40.dp)
+            contentDescription = stringResource(R.string.mps_add_to_playlist),
+            size = 40.dp,
         ) {
           Icon(
               imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_playlist_add),
-              contentDescription = stringResource(R.string.mps_add_to_playlist),
+              contentDescription = null,
+              tint = palette.onSurface,
               modifier = Modifier.size(20.dp)
           )
         }
-        FilledTonalIconButton(
+        GlassCircleButton(
+            backdrop = backdrop,
             onClick = onShare,
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = palette.surfaceContainerHigh,
-                contentColor = palette.onSurface
-            ),
-            modifier = Modifier.size(40.dp)
+            contentDescription = stringResource(R.string.mps_share_audio_title),
+            size = 40.dp,
         ) {
           Icon(
               imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_share),
-              contentDescription = stringResource(R.string.mps_share_audio_title),
+              contentDescription = null,
+              tint = palette.onSurface,
               modifier = Modifier.size(19.dp)
           )
         }
@@ -1703,19 +1775,24 @@ private fun OfflinePlayerStageView(
             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
             label = "favScale"
         )
-        FilledTonalIconButton(
+        GlassSquircleDockButton(
+            backdrop = backdrop,
             onClick = onToggleFavorite,
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = if (isFavorite) palette.favoriteColor.copy(alpha = 0.16f) else palette.surfaceContainerHigh,
-                contentColor = if (isFavorite) palette.favoriteColor else palette.onSurface
-            ),
-            modifier = Modifier.size(40.dp).scale(favScale)
+            active = isFavorite,
+            activeTint = palette.favoriteColor,
+            normalActiveBg = palette.favoriteColor.copy(alpha = 0.16f),
+            normalInactiveBg = palette.surfaceContainerHigh,
+            contentDescription = "Favorite",
+            modifier = Modifier.size(40.dp).scale(favScale),
+            height = 40.dp,
+            cornerRadius = 20.dp,
         ) {
           Icon(
               imageVector = ImageVector.vectorResource(
                   if (isFavorite) R.drawable.ic_tabler_heart_filled else R.drawable.ic_tabler_heart
               ),
-              contentDescription = "Favorite",
+              contentDescription = null,
+              tint = if (isFavorite) palette.favoriteColor else palette.onSurface,
               modifier = Modifier.size(20.dp)
           )
         }
@@ -1740,50 +1817,49 @@ private fun OfflinePlayerStageView(
 
     Spacer(modifier = Modifier.height(18.dp))
 
-    // ── Expressive Morphing Transport Controls ──────────────────────────────
+    // ── Expressive Morphing Liquid Glass Transport Controls ─────────────────
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
       // Shuffle
-      FilledTonalIconButton(
+      GlassSquircleDockButton(
+          backdrop = backdrop,
           onClick = onToggleShuffle,
-          colors = IconButtonDefaults.filledTonalIconButtonColors(
-              containerColor = if (isShuffleEnabled) accentColor.copy(alpha = 0.22f) else Color.Transparent,
-              contentColor = if (isShuffleEnabled) accentColor else palette.onSurfaceVariant
-          ),
-          modifier = Modifier.size(46.dp)
+          active = isShuffleEnabled,
+          activeTint = accentColor,
+          normalActiveBg = accentColor.copy(alpha = 0.22f),
+          normalInactiveBg = palette.surfaceContainer.copy(alpha = 0.65f),
+          contentDescription = "Shuffle",
+          modifier = Modifier.size(46.dp),
+          height = 46.dp,
+          cornerRadius = 23.dp,
       ) {
         Icon(
             imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_arrows_shuffle),
-            contentDescription = "Shuffle",
+            contentDescription = null,
+            tint = if (isShuffleEnabled) accentColor else palette.onSurfaceVariant,
             modifier = Modifier.size(22.dp)
         )
       }
 
       // Previous
-      val prevInteraction = remember { MutableInteractionSource() }
-      FilledTonalIconButton(
+      GlassCircleButton(
+          backdrop = backdrop,
           onClick = onPrevious,
-          interactionSource = prevInteraction,
-          colors = IconButtonDefaults.filledTonalIconButtonColors(
-              containerColor = palette.surfaceContainerHigh,
-              contentColor = palette.onSurface
-          ),
-          modifier = Modifier
-              .size(54.dp)
-              .vidmaxPressScale(interactionSource = prevInteraction, pressedScale = 0.92f)
+          contentDescription = "Previous",
+          size = 54.dp,
       ) {
         Icon(
             imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_player_skip_back),
-            contentDescription = "Previous",
+            contentDescription = null,
+            tint = palette.onSurface,
             modifier = Modifier.size(26.dp)
         )
       }
 
-      // Morphing Hero Play / Pause button (circle when paused -> squircle when playing) + tactile press overshoot
-      val heroInteraction = remember { MutableInteractionSource() }
+      // Morphing Hero Play / Pause button (circle when paused -> squircle when playing) + Liquid Glass
       val heroRadius by animateDpAsState(
           targetValue = if (isPlaying) 22.dp else 36.dp,
           animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
@@ -1794,64 +1870,62 @@ private fun OfflinePlayerStageView(
           animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessLow),
           label = "playScaleMorph"
       )
-      Surface(
+      GlassMorphHeroButton(
+          backdrop = backdrop,
           onClick = onTogglePlayPause,
-          interactionSource = heroInteraction,
-          shape = RoundedCornerShape(heroRadius),
-          color = accentColor,
-          contentColor = palette.onAccent,
-          shadowElevation = 8.dp,
+          cornerRadius = heroRadius,
+          accentColor = accentColor,
+          contentDescription = "Play/Pause",
           modifier = Modifier
-              .size(72.dp)
-              .vidmaxPressScale(interactionSource = heroInteraction, pressedScale = 0.94f, pressedAlpha = 0.94f)
-              .scale(heroScale)
+              .width(72.dp)
+              .scale(heroScale),
+          height = 72.dp,
       ) {
-        Box(contentAlignment = Alignment.Center) {
-          Crossfade(targetState = isPlaying, animationSpec = tween(180, easing = VidMaxMotion.GlideEasing), label = "playIcon") { playing ->
-            Icon(
-                painter = painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
-                contentDescription = "Play/Pause",
-                modifier = Modifier.size(32.dp)
-            )
-          }
+        Crossfade(targetState = isPlaying, animationSpec = tween(180, easing = VidMaxMotion.GlideEasing), label = "playIcon") { playing ->
+          Icon(
+              painter = painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
+              contentDescription = null,
+              tint = palette.onAccent,
+              modifier = Modifier.size(32.dp)
+          )
         }
       }
 
       // Next
-      val nextInteraction = remember { MutableInteractionSource() }
-      FilledTonalIconButton(
+      GlassCircleButton(
+          backdrop = backdrop,
           onClick = onNext,
-          interactionSource = nextInteraction,
-          colors = IconButtonDefaults.filledTonalIconButtonColors(
-              containerColor = palette.surfaceContainerHigh,
-              contentColor = palette.onSurface
-          ),
-          modifier = Modifier
-              .size(54.dp)
-              .vidmaxPressScale(interactionSource = nextInteraction, pressedScale = 0.92f)
+          contentDescription = "Next",
+          size = 54.dp,
       ) {
         Icon(
             imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_player_skip_forward),
-            contentDescription = "Next",
+            contentDescription = null,
+            tint = palette.onSurface,
             modifier = Modifier.size(26.dp)
         )
       }
 
       // Repeat
       val repeatActive = repeatMode != LoopMode.NONE
-      FilledTonalIconButton(
+      GlassSquircleDockButton(
+          backdrop = backdrop,
           onClick = onToggleRepeat,
-          colors = IconButtonDefaults.filledTonalIconButtonColors(
-              containerColor = if (repeatActive) accentColor.copy(alpha = 0.22f) else Color.Transparent,
-              contentColor = if (repeatActive) accentColor else palette.onSurfaceVariant
-          ),
-          modifier = Modifier.size(46.dp)
+          active = repeatActive,
+          activeTint = accentColor,
+          normalActiveBg = accentColor.copy(alpha = 0.22f),
+          normalInactiveBg = palette.surfaceContainer.copy(alpha = 0.65f),
+          contentDescription = "Repeat",
+          modifier = Modifier.size(46.dp),
+          height = 46.dp,
+          cornerRadius = 23.dp,
       ) {
         Icon(
             imageVector = ImageVector.vectorResource(
                 if (repeatMode == LoopMode.ONE) R.drawable.ic_tabler_repeat_once else R.drawable.ic_tabler_repeat
             ),
-            contentDescription = "Repeat",
+            contentDescription = null,
+            tint = if (repeatActive) accentColor else palette.onSurfaceVariant,
             modifier = Modifier.size(22.dp)
         )
       }
@@ -1859,7 +1933,7 @@ private fun OfflinePlayerStageView(
 
     Spacer(modifier = Modifier.height(22.dp))
 
-    // ── Material 3 Feature Chips Dock ───────────────────────────────────────
+    // ── Liquid Glass Feature Chips Dock ─────────────────────────────────────
     val timerLabel = when {
       sleepAtEndOfTrack -> stringResource(R.string.mps_timer_end_short)
       timerRemainingSeconds > 0 -> formatCountdown(timerRemainingSeconds)
@@ -1883,6 +1957,7 @@ private fun OfflinePlayerStageView(
           iconRes = R.drawable.ic_tabler_adjustments,
           label = stringResource(R.string.mps_chip_eq),
           active = soundFxActive,
+          backdrop = backdrop,
           palette = palette,
           accentColor = accentColor,
           onClick = onOpenSoundEq,
@@ -1891,6 +1966,7 @@ private fun OfflinePlayerStageView(
           iconRes = R.drawable.ic_tabler_gauge,
           label = if (speedActive) formatSpeedBadge(playbackSpeed) else stringResource(R.string.mps_chip_speed),
           active = speedActive,
+          backdrop = backdrop,
           palette = palette,
           accentColor = accentColor,
           onClick = onOpenSpeed,
@@ -1899,6 +1975,7 @@ private fun OfflinePlayerStageView(
           iconRes = R.drawable.ic_tabler_clock,
           label = timerLabel,
           active = timerActive,
+          backdrop = backdrop,
           palette = palette,
           accentColor = accentColor,
           onClick = onOpenTimer,
@@ -1907,22 +1984,22 @@ private fun OfflinePlayerStageView(
           iconRes = R.drawable.ic_tabler_repeat,
           label = abLabel,
           active = abActive,
+          backdrop = backdrop,
           palette = palette,
           accentColor = accentColor,
           onClick = onTapAbLoop,
       )
       if (abActive) {
-        FilledTonalIconButton(
+        GlassCircleButton(
+            backdrop = backdrop,
             onClick = onClearAbLoop,
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = palette.surfaceContainerHigh,
-                contentColor = palette.onSurfaceVariant
-            ),
-            modifier = Modifier.size(36.dp)
+            contentDescription = stringResource(R.string.mps_ab_clear),
+            size = 36.dp,
         ) {
           Icon(
               imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_x),
-              contentDescription = stringResource(R.string.mps_ab_clear),
+              contentDescription = null,
+              tint = palette.onSurfaceVariant,
               modifier = Modifier.size(16.dp)
           )
         }
@@ -2101,40 +2178,43 @@ private fun PlayerFeatureChip(
     iconRes: Int,
     label: String,
     active: Boolean,
+    backdrop: GlassBackdropState,
     palette: OfflinePlayerPalette,
     accentColor: Color,
     onClick: () -> Unit,
 ) {
-  val bg by animateColorAsState(
-      targetValue = if (active) accentColor.copy(alpha = 0.22f) else palette.surfaceContainerHigh,
-      animationSpec = tween(200),
-      label = "featChipBg"
-  )
   val fg by animateColorAsState(
       targetValue = if (active) accentColor else palette.onSurface,
       animationSpec = tween(200),
       label = "featChipFg"
   )
-  Surface(
+  GlassSquircleDockButton(
+      backdrop = backdrop,
       onClick = onClick,
-      shape = CircleShape,
-      color = bg,
-      contentColor = fg,
+      active = active,
+      activeTint = accentColor,
+      normalActiveBg = accentColor.copy(alpha = 0.22f),
+      normalInactiveBg = palette.surfaceContainerHigh,
+      contentDescription = label,
+      height = 36.dp,
+      cornerRadius = 18.dp,
   ) {
     Row(
-        modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+        modifier = Modifier.padding(horizontal = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
       Icon(
           imageVector = ImageVector.vectorResource(iconRes),
           contentDescription = null,
+          tint = fg,
           modifier = Modifier.size(16.dp)
       )
       Text(
           text = label,
           style = MaterialTheme.typography.labelMedium,
           fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+          color = fg,
           maxLines = 1
       )
     }
@@ -2146,6 +2226,7 @@ private fun OfflineLyricsStageView(
     lyricsData: OfflineLyricsData?,
     isLoading: Boolean,
     currentPositionMs: Long,
+    backdrop: GlassBackdropState,
     palette: OfflinePlayerPalette,
     accentColor: Color,
     onSeekTo: (Long) -> Unit,
@@ -2176,26 +2257,29 @@ private fun OfflineLyricsStageView(
           style = MaterialTheme.typography.labelLarge,
           color = palette.onSurfaceVariant
       )
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (hasImportedFile) {
           TextButton(onClick = onClearImported) {
             Text(stringResource(R.string.action_remove))
           }
         }
-        FilledTonalButton(
+        GlassPillChip(
+            backdrop = backdrop,
             onClick = onImportLyrics,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            shape = CircleShape
+            height = 34.dp,
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           Icon(
               imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_plus),
               contentDescription = null,
+              tint = palette.onSurface,
               modifier = Modifier.size(16.dp)
           )
-          Spacer(modifier = Modifier.width(4.dp))
           Text(
               text = stringResource(R.string.mps_lyrics_import),
-              style = MaterialTheme.typography.labelMedium
+              style = MaterialTheme.typography.labelMedium,
+              color = palette.onSurface,
           )
         }
       }
@@ -2222,8 +2306,15 @@ private fun OfflineLyricsStageView(
           Box(
               modifier = Modifier
                   .size(64.dp)
-                  .clip(RoundedCornerShape(20.dp))
-                  .background(palette.surfaceContainerHigh),
+                  .glassSurfaceBackdrop(
+                      backdrop = backdrop,
+                      isDark = palette.isDark,
+                      fallbackColor = palette.surfaceContainerHigh,
+                      cornerRadius = 20.dp,
+                      blurRadius = 14.dp,
+                      stroke = if (palette.isDark) GlassEdgeStrokes.ControlDark else GlassEdgeStrokes.ControlLight,
+                      glossAlpha = 0.90f,
+                  ),
               contentAlignment = Alignment.Center
           ) {
             Icon(
@@ -2250,8 +2341,19 @@ private fun OfflineLyricsStageView(
               lineHeight = 18.sp
           )
           Spacer(modifier = Modifier.height(18.dp))
-          Button(onClick = onImportLyrics, shape = CircleShape) {
-            Text(stringResource(R.string.mps_lyrics_import))
+          GlassPillChip(
+              backdrop = backdrop,
+              onClick = onImportLyrics,
+              selected = true,
+              height = 40.dp,
+              contentPadding = PaddingValues(horizontal = 20.dp),
+          ) {
+            Text(
+                text = stringResource(R.string.mps_lyrics_import),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (palette.isDark) Color(0xFF101218) else MaterialTheme.colorScheme.surface,
+            )
           }
         }
       }
@@ -2300,6 +2402,7 @@ private fun OfflineLyricsStageView(
 private fun OfflineQueueStageView(
     queueList: List<AudioItem>,
     currentQueueIndex: Int,
+    backdrop: GlassBackdropState,
     palette: OfflinePlayerPalette,
     accentColor: Color,
     formatDurationFn: (Long) -> String,
@@ -2331,20 +2434,23 @@ private fun OfflineQueueStageView(
         )
       }
       if (queueList.size > 2 && currentQueueIndex < queueList.lastIndex) {
-        FilledTonalButton(
+        GlassPillChip(
+            backdrop = backdrop,
             onClick = onShuffleUpcoming,
-            shape = CircleShape,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            height = 34.dp,
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           Icon(
               imageVector = ImageVector.vectorResource(R.drawable.ic_tabler_arrows_shuffle),
               contentDescription = null,
+              tint = palette.onSurface,
               modifier = Modifier.size(16.dp)
           )
-          Spacer(modifier = Modifier.width(6.dp))
           Text(
               text = stringResource(R.string.mps_queue_shuffle_upcoming),
-              style = MaterialTheme.typography.labelMedium
+              style = MaterialTheme.typography.labelMedium,
+              color = palette.onSurface,
           )
         }
       }
@@ -2369,14 +2475,43 @@ private fun OfflineQueueStageView(
       ) {
         itemsIndexed(queueList, key = { idx, item -> "${item.id}_$idx" }) { index, audioItem ->
           val isCurrent = index == currentQueueIndex
+          val rowModifier = if (isCurrent) {
+            Modifier
+                .fillMaxWidth()
+                .glassSurfaceBackdrop(
+                    backdrop = backdrop,
+                    isDark = palette.isDark,
+                    fallbackColor = lerp(
+                        palette.surfaceContainerHigh,
+                        accentColor,
+                        if (palette.isDark) 0.22f else 0.18f,
+                    ),
+                    cornerRadius = 16.dp,
+                    blurRadius = 12.dp,
+                    stroke = if (palette.isDark) GlassEdgeStrokes.ControlDark else GlassEdgeStrokes.ControlLight,
+                    glossAlpha = 0.85f,
+                )
+          } else {
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    palette.surfaceContainer.copy(
+                        alpha = if (backdrop.glassEnabled) {
+                          if (palette.isDark) 0.34f else 0.44f
+                        } else {
+                          0.72f
+                        }
+                    )
+                )
+                .border(
+                    width = 0.5.dp,
+                    color = palette.outlineSubtle.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(16.dp),
+                )
+          }
           Row(
-              modifier = Modifier
-                  .fillMaxWidth()
-                  .clip(RoundedCornerShape(16.dp))
-                  .background(
-                      if (isCurrent) accentColor.copy(alpha = 0.16f)
-                      else palette.surfaceContainer.copy(alpha = 0.72f)
-                  )
+              modifier = rowModifier
                   .clickable { onPlayIndex(index) }
                   .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
               verticalAlignment = Alignment.CenterVertically
